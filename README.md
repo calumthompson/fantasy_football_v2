@@ -10,6 +10,23 @@ poetry install
 
 ## Usage
 
+### Streamlit Community Cloud updates
+
+Deploy `app/streamlit_app.py` from the `main` branch. Once Community Cloud
+syncs a new commit into the checkout, the app detects the changed commit on
+two consecutive five-second checks and restarts the Python process. This
+reloads all imported Python modules, model objects and in-memory caches.
+Connected sessions reset and reconnect during the restart.
+
+The watcher starts on the first app run and continues without browser
+interaction. It watches the deployed checkout, not GitHub, and does not pull
+code or reinstall dependencies. Dependency changes remain managed by
+Community Cloud. Local feature branches are ignored; detached checkouts
+(as used by deployment systems) are supported.
+
+After first deploying this restart mechanism, reboot the app once through
+Community Cloud's **Manage app → Reboot app** to ensure it is running.
+
 ```python
 import fantasy_football
 ```

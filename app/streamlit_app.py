@@ -8,6 +8,12 @@ for import_dir in (project_dir, project_dir / "src"):
     if import_path not in sys.path:
         sys.path.insert(0, import_path)
 
+from app.services.deployment_restart import start_deployment_watcher
+
+# Start before application/model imports so a broken deployment can recover
+# when the next commit arrives, even if rendering fails.
+start_deployment_watcher(project_dir)
+
 import streamlit as st
 from logging_config import configure_logging
 
