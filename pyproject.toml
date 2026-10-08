@@ -26,6 +26,7 @@ loguru = "^0.7.3"
 tqdm = "^4.67.1"
 python-dotenv = "^1.2.3"
 shap = "^0.52.0"
+highspy = ">=1.12,<2"
 
 [build-system]
 requires = ["poetry-core"]

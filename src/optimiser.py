@@ -6,6 +6,7 @@ import pulp
 from domain.snapshot import FPLSnapshot
 from prediction.availability import adjust_for_availability
 from prediction.models.base_model import ModelResult
+from settings import DEFAULT_PLAYING_CHANCE_HAIRCUT
 
 
 @dataclass(frozen=True)
@@ -58,6 +59,7 @@ def _forecast_player_points(
     snapshot: FPLSnapshot,
     predictions: ModelResult,
     gameweeks: set[int],
+    playing_chance_haircut: float = DEFAULT_PLAYING_CHANCE_HAIRCUT,
 ) -> dict[int, float]:
     prediction_lookup = {
         (prediction.player_id, prediction.fixture_id): prediction.predicted_points
@@ -71,6 +73,8 @@ def _forecast_player_points(
                 if fixture.gameweek_number in gameweeks
             ),
             player.status,
+            player.chance_of_playing_next_round,
+            playing_chance_haircut,
         )
         for player in snapshot.players
     }
@@ -80,6 +84,7 @@ def recommend_transfer(
     snapshot: FPLSnapshot,
     predictions: ModelResult,
     number_of_gameweeks: int = 5,
+    playing_chance_haircut: float = DEFAULT_PLAYING_CHANCE_HAIRCUT,
 ) -> TransferRecommendation:
     """Return the legal transfer with the largest forecast gain.
 
@@ -99,7 +104,7 @@ def recommend_transfer(
     if not gameweeks:
         raise ValueError("No upcoming gameweeks are available")
 
-    forecast = _forecast_player_points(snapshot, predictions, set(gameweeks))
+    forecast = _forecast_player_points(snapshot, predictions, set(gameweeks), playing_chance_haircut)
 
     picked_ids = set(
         snapshot.current_manager_team_picks.selected_player_ids
@@ -157,14 +162,9 @@ def recommend_lineup_after_transfer(
     snapshot: FPLSnapshot,
     predictions: ModelResult,
     transfer: TransferRecommendation | None,
+    playing_chance_haircut: float = DEFAULT_PLAYING_CHANCE_HAIRCUT,
 ) -> LineupRecommendation:
     """Optimise the next-gameweek XI after applying a recommended transfer."""
-    upcoming_gameweeks = _get_upcoming_gameweeks(snapshot)
-    if not upcoming_gameweeks:
-        raise ValueError("No upcoming gameweeks are available")
-    gameweek = upcoming_gameweeks[0]
-    forecast = _forecast_player_points(snapshot, predictions, {gameweek})
-
     squad_ids = set(
         snapshot.current_manager_team_picks.selected_player_ids
         + snapshot.current_manager_team_picks.substitute_player_ids
@@ -172,6 +172,22 @@ def recommend_lineup_after_transfer(
     if transfer is not None:
         squad_ids.remove(transfer.outgoing_player_id)
         squad_ids.add(transfer.incoming_player_id)
+
+    return recommend_lineup(snapshot, predictions, squad_ids, playing_chance_haircut)
+
+
+def recommend_lineup(
+    snapshot: FPLSnapshot,
+    predictions: ModelResult,
+    squad_ids: set[int],
+    playing_chance_haircut: float = DEFAULT_PLAYING_CHANCE_HAIRCUT,
+) -> LineupRecommendation:
+    """Optimise next-gameweek starters and captaincy for any 15-player squad."""
+    upcoming_gameweeks = _get_upcoming_gameweeks(snapshot)
+    if not upcoming_gameweeks:
+        raise ValueError("No upcoming gameweeks are available")
+    gameweek = upcoming_gameweeks[0]
+    forecast = _forecast_player_points(snapshot, predictions, {gameweek}, playing_chance_haircut)
 
     squad = [snapshot.get_player_by_id(player_id) for player_id in squad_ids]
     if len(squad) != 15:
@@ -202,7 +218,7 @@ def recommend_lineup_after_transfer(
         problem += pulp.lpSum(position_players) >= minimum
         problem += pulp.lpSum(position_players) <= maximum
 
-    status = problem.solve(pulp.PULP_CBC_CMD(msg=False))
+    status = problem.solve(pulp.HiGHS(msg=False))
     if pulp.LpStatus[status] != "Optimal":
         raise ValueError(f"No valid lineup found: {pulp.LpStatus[status]}")
 
@@ -306,7 +322,7 @@ def create_optimal_team(
             <= max_players_per_team
         )
 
-    status = problem.solve(pulp.PULP_CBC_CMD(msg=False))
+    status = problem.solve(pulp.HiGHS(msg=False))
     if pulp.LpStatus[status] != "Optimal":
         raise ValueError(f"No valid team found: {pulp.LpStatus[status]}")
 

@@ -1,4 +1,5 @@
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 # Prefer deployed source over any older copy installed in site-packages.
@@ -29,7 +30,7 @@ from app.components.technical.app_data_inspector import render_app_data_inspecto
 from app.components.technical.log_viewer import clear_logs, render_log_viewer
 from app.components.technical.model_features import render_model_features
 from app.services.app_data import get_deployed_revision, load_app_data
-from settings import DEFAULT_MANAGER_ID
+from settings import DEFAULT_MANAGER_ID, DEFAULT_PLAYING_CHANCE_HAIRCUT
 
 st.set_page_config(layout="wide")
 
@@ -42,6 +43,22 @@ if "manager_id" not in st.session_state:
 
 with st.sidebar:
     manager_selector = st.container()
+    optimiser_gameweeks = st.radio(
+        "Optimiser forecast horizon",
+        options=[5, 1],
+        format_func=lambda count: "Next 5 gameweeks" if count == 5 else "Next gameweek only",
+        key="optimiser_gameweeks",
+        help="Applies to the recommended transfer and best predicted team.",
+    )
+    playing_chance_haircut = st.slider(
+        "Playing chance reduction (%)",
+        min_value=0,
+        max_value=100,
+        value=round(DEFAULT_PLAYING_CHANCE_HAIRCUT * 100),
+        step=5,
+        help="For players not marked Available: a 75% chance with a 20% reduction becomes 60%. "
+             "Missing playing chances count as zero. Applies across the forecast horizon.",
+    ) / 100
     force_refresh = st.button(
         "Refresh FPL data",
         type="primary",
@@ -59,6 +76,8 @@ try:
 except Exception as error:  # noqa: BLE001
     st.error(f"Unable to load FPL data: {error}")
     st.stop()
+
+app_data = replace(app_data, playing_chance_haircut=playing_chance_haircut)
 
 # Manager selector
 manager_names = {
@@ -84,14 +103,16 @@ if force_refresh:
 
 render_gameweek_header(app_data.snapshot)
 
-my_team, fixtures, player_lookup, technical = st.tabs(
-    ["My team", "Fixtures", "Player lookup", "Technical"]
+recommendations, my_team, fixtures, player_lookup, technical = st.tabs(
+    ["Recommendations", "My team", "Fixtures", "Player lookup", "Technical"]
 )
 
 with my_team:
     render_current_team(app_data)
-    render_transfer_recommendation(app_data)
-    render_optimal_team(app_data)
+
+with recommendations:
+    render_transfer_recommendation(app_data, number_of_gameweeks=optimiser_gameweeks)
+    render_optimal_team(app_data, number_of_gameweeks=optimiser_gameweeks)
 
 with player_lookup:
     render_player_lookup(app_data)
