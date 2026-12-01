@@ -21,6 +21,9 @@ class FPLSnapshot(BaseModel):
     manager: Manager
     current_manager_team_picks: ManagerTeamPicks
     rival_teams: list[RivalTeam]
+    recommendation_team_picks: ManagerTeamPicks | None = None
+    recommendation_gameweek: int | None = None
+    recommendation_bank: int | None = None
 
     def get_player_by_id(self, player_id: int) -> Player:
         player = [player for player in self.players if player.player_id == player_id]

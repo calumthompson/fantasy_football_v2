@@ -517,6 +517,25 @@ class FPLAPIClient:
                 )
             )
 
+    def load_recommendation_team(
+        self, gameweek: int, latest_team_data: dict[str, Any]
+    ) -> tuple[ManagerTeamPicks, int, int] | None:
+        """Find the latest squad and bank from a gameweek without a Free Hit."""
+        for candidate in range(gameweek, 0, -1):
+            record = (
+                latest_team_data
+                if candidate == gameweek
+                else self.fetch_manager_team_data(candidate)
+            )
+            if record.get("active_chip") == "freehit":
+                continue
+            return (
+                self._parser.parse_manager_team_picks(record),
+                candidate,
+                record["entry_history"]["bank"],
+            )
+        return None
+
     def load_snapshot(self) -> FPLSnapshot:
 
         started_at = datetime.now(UTC)
@@ -543,8 +562,10 @@ class FPLAPIClient:
         manager = self._parser.parse_manager(self.fetch_manager_data())
 
         # Load ids of the managers current team
-        manager_team_picks = self._parser.parse_manager_team_picks(
-            self.fetch_manager_team_data(manager.most_recent_gameweek)
+        latest_team_data = self.fetch_manager_team_data(manager.most_recent_gameweek)
+        manager_team_picks = self._parser.parse_manager_team_picks(latest_team_data)
+        recommendation_team = self.load_recommendation_team(
+            manager.most_recent_gameweek, latest_team_data
         )
 
         # Load names of all rival teams of the manager
@@ -570,5 +591,8 @@ class FPLAPIClient:
             players=players,
             manager=manager,
             current_manager_team_picks=manager_team_picks,
-            rival_teams = rival_teams
+            rival_teams = rival_teams,
+            recommendation_team_picks=recommendation_team[0] if recommendation_team else None,
+            recommendation_gameweek=recommendation_team[1] if recommendation_team else None,
+            recommendation_bank=recommendation_team[2] if recommendation_team else None,
         )

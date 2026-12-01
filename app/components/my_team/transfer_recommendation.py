@@ -1,3 +1,5 @@
+from dataclasses import replace
+
 import streamlit as st
 
 from app.components.my_team.team_table import render_lineup
@@ -14,6 +16,20 @@ def render_transfer_recommendation(
 ) -> None:
     """Show the best forecast transfer over the selected horizon."""
     st.subheader("Recommended transfer")
+
+    snapshot = app_data.snapshot
+    if snapshot.recommendation_team_picks is None:
+        st.info("No team from a gameweek without an active Free Hit is available.")
+        return
+
+    st.caption(f"Based on your GW{snapshot.recommendation_gameweek} team (no Free Hit active).")
+    app_data = replace(
+        app_data,
+        snapshot=snapshot.model_copy(update={
+            "current_manager_team_picks": snapshot.recommendation_team_picks,
+            "manager": snapshot.manager.model_copy(update={"bank": snapshot.recommendation_bank}),
+        }),
+    )
 
     try:
         recommendation = recommend_transfer(
