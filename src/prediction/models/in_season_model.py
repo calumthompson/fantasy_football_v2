@@ -42,13 +42,22 @@ class InSeasonModelRunner(BaseCatBoostModel):
 
     def _generate_records_from_snapshot(self, snapshot: FPLSnapshot) -> list[dict]:
         records = []
+        completed_fixture_ids = {
+            fixture.fixture_id for fixture in snapshot.fixtures if fixture.finished
+        }
         for player in sorted(snapshot.players, key=lambda p: p.player_id):
             history = sorted(
-                player.this_season_performance, key=lambda f: f.kickoff_time.date()
+                (
+                    performance
+                    for performance in player.this_season_performance
+                    if performance.fixture_id in completed_fixture_ids
+                ),
+                key=lambda f: f.kickoff_time,
             )
             if not history:
                 continue
-            # Score the most recent history, including that fixture, as before.
+            # Use only completed performances; unfinished rows must not enter
+            # either the latest stats or rolling form features.
             latest = history[-1]
             record = {
                 "player_id": player.player_id,
