@@ -154,7 +154,18 @@ def render_transfer_sandbox(
                             "domain": [minimum - padding, maximum + padding],
                         },
                     },
-                    "color": {"field": "Team", "type": "nominal"},
+                    "color": {
+                        "field": "Team",
+                        "type": "nominal",
+                        "scale": {
+                            "domain": [
+                                "Current team",
+                                "Recommended team",
+                                "Forced-transfer team",
+                            ],
+                            "range": ["#87CEFA", "#174A8B", "#E53935"],
+                        },
+                    },
                     "tooltip": [
                         {"field": "Gameweek", "type": "ordinal"},
                         {"field": "Team", "type": "nominal"},
