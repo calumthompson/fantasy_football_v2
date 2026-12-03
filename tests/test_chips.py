@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 from streamlit.testing.v1 import AppTest
 
-from app.components.my_team.chips import build_chip_forecasts
+from app.components.my_team.chips import _player_fixture_details, build_chip_forecasts
 from app.services.app_data import AppData
 from domain.lineup import LineUp
 from optimiser import optimal_starting_xi
@@ -24,9 +24,27 @@ class ChipsTests(unittest.TestCase):
                 status="Available",
                 chance_of_playing_next_round=None,
                 upcoming_fixtures=[
-                    SimpleNamespace(fixture_id=1, gameweek_number=1),
-                    SimpleNamespace(fixture_id=2, gameweek_number=1),
-                    SimpleNamespace(fixture_id=3, gameweek_number=3),
+                    SimpleNamespace(
+                        fixture_id=1,
+                        gameweek_number=1,
+                        opponent_team_name="Arsenal",
+                        player_game_difficulty=4,
+                        is_home=True,
+                    ),
+                    SimpleNamespace(
+                        fixture_id=2,
+                        gameweek_number=1,
+                        opponent_team_name="Chelsea",
+                        player_game_difficulty=3,
+                        is_home=False,
+                    ),
+                    SimpleNamespace(
+                        fixture_id=3,
+                        gameweek_number=3,
+                        opponent_team_name="Fulham",
+                        player_game_difficulty=2,
+                        is_home=True,
+                    ),
                 ],
             )
             for i, position in enumerate(positions)
@@ -75,6 +93,16 @@ class ChipsTests(unittest.TestCase):
         self.assertNotIn(
             15, optimal_starting_xi(self.snapshot, forecast).starting_player_ids
         )
+
+    def test_player_tooltips_show_double_and_blank_gameweeks(self):
+        players, _ = build_chip_forecasts(self.data)
+        details = _player_fixture_details(self.data, players.index)
+        player = details[details["Player"] == "Player 0 (0)"].set_index("Gameweek")
+        self.assertEqual(player.loc["GW1", "Opponent"], "Arsenal, Chelsea")
+        self.assertEqual(player.loc["GW1", "Game difficulty"], "4, 3")
+        self.assertEqual(player.loc["GW1", "Home/away"], "Home, Away")
+        self.assertEqual(player.loc["GW2", "Opponent"], "Blank")
+        self.assertEqual(player.loc["GW3", "Opponent"], "Fulham")
 
     def test_chip_tab_renders_three_charts(self):
         def page():

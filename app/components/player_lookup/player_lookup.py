@@ -1,7 +1,8 @@
 import pandas as pd
 import streamlit as st
 
-from app.services.app_data import AppData
+from app.services.app_data import AppData, get_deployed_revision
+from app.services.historical_forecasts import load_historical_player_forecasts
 
 
 def render_player_lookup(app_data: AppData) -> None:
@@ -30,6 +31,20 @@ def render_player_lookup(app_data: AppData) -> None:
     if player.news:
         st.warning(player.news)
 
+    historical_predictions = {}
+    unavailable = {}
+    if player.this_season_performance:
+        try:
+            with st.spinner("Reconstructing forecasts at each gameweek deadline..."):
+                historical, unavailable = load_historical_player_forecasts(
+                    snapshot, player.player_id, get_deployed_revision()
+                )
+            historical_predictions = {
+                p.fixture_id: p.predicted_points for p in historical.results
+            }
+        except (ValueError, TypeError) as error:
+            st.warning(f"Historical forecasts unavailable: {error}")
+
     team_names = {team.team_season_id: team.name for team in snapshot.teams}
     history_rows = []
     for performance in sorted(
@@ -43,9 +58,19 @@ def render_player_lookup(app_data: AppData) -> None:
             str(performance.opponent_team_season_id),
         )
         row["venue"] = "Home" if performance.was_home else "Away"
+        row["Predicted points"] = historical_predictions.get(performance.fixture_id)
+        row["Forecast note"] = unavailable.get(performance.fixture_id, "")
         history_rows.append(row)
 
     st.markdown("#### Past fixtures")
+    st.caption(
+        "Draft current-season retrospective forecasts using today's saved models and only performance "
+        "history available before each GW deadline. Both double-gameweek fixtures use "
+        "the same cutoff. No historical availability adjustment. Position and difficulty "
+        "use the loaded data; completion is estimated as kickoff + 3 hours. "
+        "These are not archived forecasts or an independent model backtest. "
+        "Unavailable predictions are left blank."
+    )
     if history_rows:
         history = pd.DataFrame(history_rows)
         leading_columns = [
@@ -54,6 +79,7 @@ def render_player_lookup(app_data: AppData) -> None:
             "opponent",
             "venue",
             "total_points",
+            "Predicted points",
         ]
         history = history[
             leading_columns
@@ -67,6 +93,7 @@ def render_player_lookup(app_data: AppData) -> None:
                 "kickoff_time": st.column_config.DatetimeColumn(
                     format="DD MMM YYYY HH:mm"
                 ),
+                "Predicted points": st.column_config.NumberColumn(format="%.2f"),
             },
         )
     else:

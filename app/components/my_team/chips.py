@@ -69,10 +69,51 @@ def build_chip_forecasts(app_data: AppData) -> tuple[pd.DataFrame, pd.DataFrame]
     return players, totals
 
 
-def _render_chart(frame: pd.DataFrame, series: str) -> None:
+def _player_fixture_details(app_data: AppData, gameweeks: pd.Index) -> pd.DataFrame:
+    """Keep double-gameweek fixture details in the same order in each tooltip."""
+    rows = []
+    for pid in app_data.snapshot.current_manager_team_picks.player_ids:
+        player = app_data.snapshot.get_player_by_id(pid)
+        for gameweek in gameweeks:
+            fixtures = [
+                f
+                for f in player.upcoming_fixtures
+                if f"GW{f.gameweek_number}" == gameweek
+            ]
+            rows.append(
+                {
+                    "Gameweek": gameweek,
+                    "Player": f"{player.web_name} ({pid})",
+                    "Opponent": ", ".join(f.opponent_team_name for f in fixtures)
+                    or "Blank",
+                    "Game difficulty": ", ".join(
+                        str(f.player_game_difficulty) for f in fixtures
+                    )
+                    or "—",
+                    "Home/away": ", ".join(
+                        "Home" if f.is_home else "Away" for f in fixtures
+                    )
+                    or "—",
+                }
+            )
+    return pd.DataFrame(rows)
+
+
+def _render_chart(
+    frame: pd.DataFrame, series: str, fixture_details: pd.DataFrame | None = None
+) -> None:
     data = frame.reset_index().melt(
         id_vars="Gameweek", var_name=series, value_name="Expected points"
     )
+    extra_tooltips = []
+    if fixture_details is not None:
+        data = data.merge(
+            fixture_details, on=["Gameweek", series], validate="one_to_one"
+        )
+        extra_tooltips = [
+            {"field": field, "type": "nominal"}
+            for field in ("Opponent", "Game difficulty", "Home/away")
+        ]
     st.vega_lite_chart(
         data,
         {
@@ -93,6 +134,7 @@ def _render_chart(frame: pd.DataFrame, series: str) -> None:
                         "type": "quantitative",
                         "format": ".2f",
                     },
+                    *extra_tooltips,
                 ],
             },
         },
@@ -121,7 +163,7 @@ def render_chips(app_data: AppData) -> None:
     st.caption(
         "Compare each current squad player's forecast to find high-scoring captain opportunities."
     )
-    _render_chart(players, "Player")
+    _render_chart(players, "Player", _player_fixture_details(app_data, players.index))
     st.subheader("Bench boost")
     st.caption(
         "Expected points from your current four bench players, without changing your lineup."
