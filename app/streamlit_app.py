@@ -22,6 +22,7 @@ from app.components.fixtures.fixtures import render_fixtures
 from app.components.gameweek_header import render_gameweek_header
 from app.components.my_team.current_team import render_all_players, render_current_team
 from app.components.my_team.optimal_team import render_optimal_team
+from app.components.my_team.transfer_sandbox import render_transfer_sandbox
 from app.components.my_team.transfer_recommendation import (
     render_transfer_recommendation,
 )
@@ -49,6 +50,14 @@ with st.sidebar:
         format_func=lambda count: "Next 5 gameweeks" if count == 5 else "Next gameweek only",
         key="optimiser_gameweeks",
         help="Applies to the recommended transfer and best predicted team.",
+    )
+    optimiser_transfers = st.number_input(
+        "Maximum transfers",
+        min_value=0,
+        max_value=15,
+        value=1,
+        step=1,
+        help="Maximum players the transfer optimiser may swap. Transfer hits are not deducted.",
     )
     playing_chance_haircut = st.slider(
         "Playing chance reduction (%)",
@@ -103,16 +112,27 @@ if force_refresh:
 
 render_gameweek_header(app_data.snapshot)
 
-recommendations, my_team, fixtures, player_lookup, technical = st.tabs(
-    ["Recommendations", "My team", "Fixtures", "Player lookup", "Technical"]
+recommendations, transfer_sandbox, my_team, fixtures, player_lookup, technical = st.tabs(
+    ["Recommendations", "Transfer sandbox", "My team", "Fixtures", "Player lookup", "Technical"]
 )
 
 with my_team:
     render_current_team(app_data)
 
 with recommendations:
-    render_transfer_recommendation(app_data, number_of_gameweeks=optimiser_gameweeks)
+    render_transfer_recommendation(
+        app_data,
+        number_of_gameweeks=optimiser_gameweeks,
+        number_of_transfers=optimiser_transfers,
+    )
     render_optimal_team(app_data, number_of_gameweeks=optimiser_gameweeks)
+
+with transfer_sandbox:
+    render_transfer_sandbox(
+        app_data,
+        number_of_gameweeks=optimiser_gameweeks,
+        number_of_transfers=optimiser_transfers,
+    )
 
 with player_lookup:
     render_player_lookup(app_data)

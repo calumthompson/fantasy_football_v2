@@ -4,38 +4,51 @@ import streamlit as st
 
 from app.components.my_team.team_table import render_lineup
 from app.services.app_data import AppData
-from optimiser import recommend_lineup_after_transfer, recommend_transfer
+from optimiser import recommend_lineup, recommend_transfers
 
 
 def _format_price(value: int) -> str:
     return f"£{value / 10:.1f}m"
 
 
+def recommendation_app_data(app_data: AppData) -> AppData:
+    """Use the latest permanent squad and its matching bank for transfer planning."""
+    snapshot = app_data.snapshot
+    return replace(
+        app_data,
+        snapshot=snapshot.model_copy(
+            update={
+                "current_manager_team_picks": snapshot.recommendation_team_picks,
+                "manager": snapshot.manager.model_copy(
+                    update={"bank": snapshot.recommendation_bank}
+                ),
+            }
+        ),
+    )
+
+
 def render_transfer_recommendation(
-    app_data: AppData, number_of_gameweeks: int = 5
+    app_data: AppData, number_of_gameweeks: int = 5, number_of_transfers: int = 1
 ) -> None:
-    """Show the best forecast transfer over the selected horizon."""
-    st.subheader("Recommended transfer")
+    """Show the best forecast transfers within the selected swap limit."""
+    st.subheader("Recommended transfers")
 
     snapshot = app_data.snapshot
     if snapshot.recommendation_team_picks is None:
         st.info("No team from a gameweek without an active Free Hit is available.")
         return
 
-    st.caption(f"Based on your GW{snapshot.recommendation_gameweek} team (no Free Hit active).")
-    app_data = replace(
-        app_data,
-        snapshot=snapshot.model_copy(update={
-            "current_manager_team_picks": snapshot.recommendation_team_picks,
-            "manager": snapshot.manager.model_copy(update={"bank": snapshot.recommendation_bank}),
-        }),
+    st.caption(
+        f"Based on your GW{snapshot.recommendation_gameweek} team (no Free Hit active)."
     )
+    app_data = recommendation_app_data(app_data)
 
     try:
-        recommendation = recommend_transfer(
+        recommendation = recommend_transfers(
             app_data.snapshot,
             app_data.predictions,
             number_of_gameweeks=number_of_gameweeks,
+            number_of_transfers=number_of_transfers,
             playing_chance_haircut=app_data.playing_chance_haircut,
         )
     except ValueError as error:
@@ -47,53 +60,54 @@ def render_transfer_recommendation(
         if len(recommendation.gameweeks) == 1
         else f"GW{recommendation.gameweeks[0]}–GW{recommendation.gameweeks[-1]}"
     )
-    apply_transfer = recommendation.predicted_points_gain > 0
-    if not apply_transfer:
+    if not recommendation.incoming_player_ids:
         st.info(
-            f"Hold the transfer. No legal move improves the {gameweek_label} forecast. "
-            f"The best available move is {recommendation.outgoing_player_name} → "
-            f"{recommendation.incoming_player_name} "
-            f"({recommendation.predicted_points_gain:+.2f} points)."
+            "Keep your current squad. "
+            + (
+                "The transfer limit is zero."
+                if number_of_transfers == 0
+                else f"No legal transfers improve the {gameweek_label} forecast."
+            )
         )
     else:
-        st.success(
-            f"Transfer **{recommendation.outgoing_player_name}** out and "
-            f"**{recommendation.incoming_player_name}** in."
-        )
-        columns = st.columns(4)
-        columns[0].metric("Position", recommendation.position)
-        columns[1].metric(
+        count = len(recommendation.incoming_player_ids)
+        st.success(f"Recommended {count} transfer{'s' if count != 1 else ''}.")
+        columns = st.columns(2)
+        for column, label, player_ids in (
+            (columns[0], "Transfer out", recommendation.outgoing_player_ids),
+            (columns[1], "Transfer in", recommendation.incoming_player_ids),
+        ):
+            column.markdown(f"**{label}**")
+            for player_id in player_ids:
+                player = snapshot.get_player_by_id(player_id)
+                column.write(
+                    f"{player.web_name} ({player.position}) — {_format_price(player.value)}"
+                )
+        st.metric(
             f"Forecast gain ({gameweek_label})",
             f"{recommendation.predicted_points_gain:+.2f} pts",
         )
-        columns[2].metric(
-            f"Forecast ({gameweek_label})",
-            f"{recommendation.incoming_predicted_points:.2f} pts",
-            delta=f"{recommendation.predicted_points_gain:+.2f}",
-        )
-        columns[3].metric("Price", _format_price(recommendation.incoming_value))
-
-        available_funds = recommendation.bank + recommendation.outgoing_value
-        st.caption(
-            f"Budget: {_format_price(recommendation.bank)} in the bank + "
-            f"{_format_price(recommendation.outgoing_value)} estimated sale value = "
-            f"{_format_price(available_funds)} available. Sale value uses current price "
-            "because the public FPL endpoint does not provide the manager's exact "
-            "selling price."
-        )
-
-    _render_recommended_lineup(
-        app_data,
-        recommendation if apply_transfer else None,
+    st.caption(
+        f"Up to {number_of_transfers} transfers allowed. "
+        f"Remaining bank: {_format_price(recommendation.remaining_bank)}. "
+        "Sale values use current prices because exact selling prices are unavailable. "
+        "Forecast gains include all 15 players and do not deduct transfer hits."
     )
+    _render_recommended_lineup(app_data, recommendation)
 
 
 def _render_recommended_lineup(app_data: AppData, transfer) -> None:
     try:
-        lineup = recommend_lineup_after_transfer(
+        squad_ids = set(
+            app_data.snapshot.current_manager_team_picks.selected_player_ids
+            + app_data.snapshot.current_manager_team_picks.substitute_player_ids
+        )
+        squad_ids.difference_update(transfer.outgoing_player_ids)
+        squad_ids.update(transfer.incoming_player_ids)
+        lineup = recommend_lineup(
             app_data.snapshot,
             app_data.predictions,
-            transfer,
+            squad_ids,
             playing_chance_haircut=app_data.playing_chance_haircut,
         )
     except ValueError as error:
@@ -101,5 +115,5 @@ def _render_recommended_lineup(app_data: AppData, transfer) -> None:
         return
 
     st.subheader(f"Recommended team — GW{lineup.gameweek}")
-    outgoing = (transfer.outgoing_player_id,) if transfer is not None else ()
+    outgoing = transfer.outgoing_player_ids
     render_lineup(app_data, lineup, outgoing)
