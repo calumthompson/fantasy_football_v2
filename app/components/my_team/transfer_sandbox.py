@@ -124,14 +124,13 @@ def render_transfer_sandbox(
         "Sale values use current prices. Transfer hits are not deducted."
     )
     st.markdown("**Expected points over the next 5 gameweeks**")
-    forecast = build_squad_forecast(
-        app_data,
-        {
-            "Current team": current_ids,
-            "Recommended team": recommended_ids,
-            "Forced-transfer team": sandbox_ids,
-        },
-    )
+    chart_squads = {
+        "Current team": current_ids,
+        "Recommended team": recommended_ids,
+    }
+    if forced_out or forced_in:
+        chart_squads["Forced-transfer team"] = sandbox_ids
+    forecast = build_squad_forecast(app_data, chart_squads)
     if not forecast.empty:
         minimum = float(forecast.min().min())
         maximum = float(forecast.max().max())
@@ -154,7 +153,16 @@ def render_transfer_sandbox(
                             "domain": [minimum - padding, maximum + padding],
                         },
                     },
-                    "color": {"field": "Team", "type": "nominal"},
+                    "color": {
+                        "field": "Team",
+                        "type": "nominal",
+                        "scale": {
+                            "domain": list(chart_squads),
+                            "range": ["#87CEFA", "#174A8B", "#E53935"][
+                                : len(chart_squads)
+                            ],
+                        },
+                    },
                     "tooltip": [
                         {"field": "Gameweek", "type": "ordinal"},
                         {"field": "Team", "type": "nominal"},

@@ -4,7 +4,7 @@ import streamlit as st
 
 from app.components.my_team.team_table import render_lineup
 from app.services.app_data import AppData
-from optimiser import recommend_lineup, recommend_transfers
+from optimiser import _forecast_player_points, recommend_lineup, recommend_transfers
 
 
 def _format_price(value: int) -> str:
@@ -83,10 +83,25 @@ def render_transfer_recommendation(
                 column.write(
                     f"{player.web_name} ({player.position}) — {_format_price(player.value)}"
                 )
-        st.metric(
-            f"Forecast gain ({gameweek_label})",
-            f"{recommendation.predicted_points_gain:+.2f} pts",
-        )
+    next_week = recommendation.gameweeks[0]
+    next_week_forecast = _forecast_player_points(
+        app_data.snapshot,
+        app_data.predictions,
+        {next_week},
+        app_data.playing_chance_haircut,
+    )
+    next_week_gain = sum(
+        next_week_forecast[pid] for pid in recommendation.incoming_player_ids
+    ) - sum(next_week_forecast[pid] for pid in recommendation.outgoing_player_ids)
+    columns = st.columns(2)
+    columns[0].metric(
+        f"Forecast gain next week (GW{next_week})",
+        f"{next_week_gain:+.2f} pts",
+    )
+    columns[1].metric(
+        f"Average weekly uplift ({gameweek_label})",
+        f"{recommendation.predicted_points_gain / len(recommendation.gameweeks):+.2f} pts/week",
+    )
     st.caption(
         f"Up to {number_of_transfers} transfers allowed. "
         f"Remaining bank: {_format_price(recommendation.remaining_bank)}. "

@@ -15,7 +15,10 @@ def render_optimal_team(app_data: AppData, number_of_gameweeks: int = 5) -> None
         "Optimised across all players for the selected forecast horizon: "
         "15 players within £100m, with 2 goalkeepers, 5 defenders, "
         "5 midfielders, 3 forwards and at most 3 players per club. "
-        "Forecast totals include all 15 players, without captain multipliers."
+        "The average weekly forecast sums the displayed starting XI across the selected "
+        "horizon and divides by the number of gameweeks, without captain multipliers. "
+        "Uplift compares the displayed XI with your current starting XI, "
+        "holding both lineups fixed across that horizon."
     )
     snapshot = app_data.snapshot
     predictions = {
@@ -52,12 +55,22 @@ def render_optimal_team(app_data: AppData, number_of_gameweeks: int = 5) -> None
         st.info(f"No optimal team available: {error}")
         return
 
-    columns = st.columns(2)
+    weekly_forecast = sum(forecast[pid] for pid in lineup.starting_player_ids) / len(
+        gameweeks
+    )
+    current_weekly_forecast = sum(
+        forecast[pid] for pid in snapshot.current_manager_team_picks.starting_player_ids
+    ) / len(gameweeks)
+    columns = st.columns(3)
     columns[0].metric(
-        f"{gameweek_label} squad forecast",
-        f"{sum(forecast[pid] for pid in squad):.2f} pts",
+        f"Average weekly starting XI forecast ({gameweek_label})",
+        f"{weekly_forecast:.2f} pts/week",
     )
     columns[1].metric(
+        f"Average weekly XI uplift vs current team ({gameweek_label})",
+        f"{weekly_forecast - current_weekly_forecast:+.2f} pts/week",
+    )
+    columns[2].metric(
         "Squad cost",
         f"£{sum(snapshot.get_player_by_id(pid).value for pid in squad) / 10:.1f}m",
     )
