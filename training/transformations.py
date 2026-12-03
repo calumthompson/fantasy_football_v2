@@ -181,7 +181,9 @@ def create_ensemble_training_df(
     )
 
     pre_season_history_df["pre_season_model_score"] = (
-        pre_season_model.predict_for_dataframe(pre_season_history_df)
+        pre_season_model.predict_for_records(
+            pre_season_history_df.to_dict(orient="records")
+        )
     )
 
     fixture_history_df = fixture_history_df.merge(
@@ -213,8 +215,8 @@ def create_ensemble_training_df(
         axis=1,
     )
 
-    fixture_history_df["in_season_model_score"] = in_season_model.predict_for_dataframe(
-        fixture_history_df
+    fixture_history_df["in_season_model_score"] = in_season_model.predict_for_records(
+        fixture_history_df.to_dict(orient="records")
     )
 
     return fixture_history_df

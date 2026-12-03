@@ -3,7 +3,8 @@ from datetime import datetime, timedelta
 from pydantic import BaseModel, Field
 
 from domain.gameweek import Fixture, GameWeek
-from domain.manager import Manager, ManagerTeamPicks, RivalTeam
+from domain.lineup import LineUp
+from domain.manager import Manager, RivalTeam
 from domain.models import Team
 from domain.player import Player
 
@@ -19,9 +20,9 @@ class FPLSnapshot(BaseModel):
     fixtures: list[Fixture]
     players: list[Player] = Field(default_factory=list)
     manager: Manager
-    current_manager_team_picks: ManagerTeamPicks
+    current_manager_team_picks: LineUp
     rival_teams: list[RivalTeam]
-    recommendation_team_picks: ManagerTeamPicks | None = None
+    recommendation_team_picks: LineUp | None = None
     recommendation_gameweek: int | None = None
     recommendation_bank: int | None = None
 
@@ -36,7 +37,7 @@ class FPLSnapshot(BaseModel):
 
         return [
             self.get_player_by_id(picked_id)
-            for picked_id in self.current_manager_team_picks.selected_player_ids
+            for picked_id in self.current_manager_team_picks.starting_player_ids
         ]
 
     def get_current_team_subs(self) -> list[Player]:

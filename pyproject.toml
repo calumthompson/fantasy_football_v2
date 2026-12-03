@@ -27,6 +27,7 @@ tqdm = "^4.67.1"
 python-dotenv = "^1.2.3"
 shap = "^0.52.0"
 highspy = ">=1.12,<2"
+pandas-stubs = "~=2.3.3"
 
 [build-system]
 requires = ["poetry-core"]

@@ -20,6 +20,7 @@ from logging_config import configure_logging
 
 from app.components.fixtures.fixtures import render_fixtures
 from app.components.gameweek_header import render_gameweek_header
+from app.components.my_team.chips import render_chips
 from app.components.my_team.current_team import render_all_players, render_current_team
 from app.components.my_team.optimal_team import render_optimal_team
 from app.components.my_team.transfer_sandbox import render_transfer_sandbox
@@ -112,8 +113,8 @@ if force_refresh:
 
 render_gameweek_header(app_data.snapshot)
 
-recommendations, transfer_sandbox, my_team, fixtures, player_lookup, technical = st.tabs(
-    ["Recommendations", "Transfer sandbox", "My team", "Fixtures", "Player lookup", "Technical"]
+recommendations, transfer_sandbox, chips, my_team, fixtures, player_lookup, technical = st.tabs(
+    ["Recommendations", "Transfer sandbox", "Chips", "My team", "Fixtures", "Player lookup", "Technical"]
 )
 
 with my_team:
@@ -133,6 +134,9 @@ with transfer_sandbox:
         number_of_gameweeks=optimiser_gameweeks,
         number_of_transfers=optimiser_transfers,
     )
+
+with chips:
+    render_chips(app_data)
 
 with player_lookup:
     render_player_lookup(app_data)

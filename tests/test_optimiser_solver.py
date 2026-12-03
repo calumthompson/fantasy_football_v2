@@ -2,12 +2,10 @@ import unittest
 from collections import Counter
 from types import SimpleNamespace
 
-import pandas as pd
-
+from domain.lineup import LineUp
 from optimiser import (
     create_optimal_team,
     recommend_lineup,
-    recommend_lineup_after_transfer,
     recommend_transfers,
 )
 
@@ -33,8 +31,10 @@ class OptimiserSolverTests(unittest.TestCase):
         snapshot = SimpleNamespace(
             players=self.players,
             gameweeks=[SimpleNamespace(number=1, is_next=True)],
-            current_manager_team_picks=SimpleNamespace(
-                selected_player_ids=list(range(11)),
+            current_manager_team_picks=LineUp(
+                captain_player_id=1,
+                vice_captain_player_id=2,
+                starting_player_ids=list(range(11)),
                 substitute_player_ids=list(range(11, 15)),
             ),
             get_player_by_id=lambda player_id: self.players[player_id],
@@ -45,7 +45,8 @@ class OptimiserSolverTests(unittest.TestCase):
                 for i in range(15)
             ]
         )
-        lineup = recommend_lineup_after_transfer(snapshot, predictions, None)
+        lineup = recommend_lineup(snapshot, predictions, set(range(15)))
+        self.assertIsInstance(lineup, LineUp)
         self.assertEqual(len(lineup.starting_player_ids), 11)
         self.assertEqual(len(lineup.substitute_player_ids), 4)
         self.assertTrue(
@@ -81,8 +82,10 @@ class OptimiserSolverTests(unittest.TestCase):
             players=self.players,
             manager=SimpleNamespace(bank=0),
             gameweeks=[SimpleNamespace(number=1, is_next=True)],
-            current_manager_team_picks=SimpleNamespace(
-                selected_player_ids=list(range(11)),
+            current_manager_team_picks=LineUp(
+                captain_player_id=1,
+                vice_captain_player_id=2,
+                starting_player_ids=list(range(11)),
                 substitute_player_ids=list(range(11, 15)),
             ),
             get_player_by_id=lambda pid: self.players[pid],
@@ -146,29 +149,34 @@ class OptimiserSolverTests(unittest.TestCase):
                 recommend_transfers(snapshot, predictions, number_of_transfers=limit)
 
     def test_native_solver_selects_best_valid_squad(self):
-        candidates = pd.DataFrame(
-            [
-                {
-                    "name": p.web_name,
-                    "position": p.position,
-                    "team": f"Club {i % 5}",
-                    "value": 50,
-                    "Forecast": i,
-                }
-                for i, p in enumerate(self.players)
-            ]
+        for i, player in enumerate(self.players):
+            player.team_season_id = i % 5
+            player.value = 50
+        self.players.append(
+            SimpleNamespace(
+                player_id=15,
+                web_name="Better forward",
+                position="FWD",
+                team_season_id=5,
+                value=60,
+            )
         )
-        candidates.loc[len(candidates)] = ["Better forward", "FWD", "Club 5", 60, 100]
-        squad = create_optimal_team(candidates, "Forecast")
+        snapshot = SimpleNamespace(players=self.players)
+        forecast = {i: float(i) for i in range(15)} | {15: 100.0}
+        squad = create_optimal_team(snapshot, forecast)
         self.assertEqual(len(squad), 15)
-        self.assertIn("Better forward", squad.name.tolist())
-        self.assertNotIn("Player 12", squad.name.tolist())
-        self.assertLessEqual(squad.value.sum(), 1000)
-        self.assertLessEqual(squad.team.value_counts().max(), 3)
+        self.assertIn(15, squad)
+        self.assertNotIn(12, squad)
+        self.assertLessEqual(sum(self.players[i].value for i in squad), 1000)
+        self.assertLessEqual(
+            max(Counter(self.players[i].team_season_id for i in squad).values()), 3
+        )
         self.assertEqual(
-            squad.position.value_counts().to_dict(),
+            Counter(self.players[i].position for i in squad),
             {"GKP": 2, "DEF": 5, "MID": 5, "FWD": 3},
         )
+        excluded = create_optimal_team(snapshot, forecast, excluded_player_ids={15})
+        self.assertNotIn(15, excluded)
 
 
 if __name__ == "__main__":

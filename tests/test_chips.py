@@ -1,0 +1,105 @@
+import sys
+import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
+
+from streamlit.testing.v1 import AppTest
+
+from app.components.my_team.chips import build_chip_forecasts
+from app.services.app_data import AppData
+from domain.lineup import LineUp
+from optimiser import optimal_starting_xi
+
+
+class ChipsTests(unittest.TestCase):
+    def setUp(self):
+        positions = ["GKP"] * 2 + ["DEF"] * 5 + ["MID"] * 5 + ["FWD"] * 3 + ["FWD"]
+        self.players = [
+            SimpleNamespace(
+                player_id=i,
+                web_name=f"Player {i}",
+                position=position,
+                team_season_id=i % 6,
+                value=50,
+                status="Available",
+                chance_of_playing_next_round=None,
+                upcoming_fixtures=[
+                    SimpleNamespace(fixture_id=1, gameweek_number=1),
+                    SimpleNamespace(fixture_id=2, gameweek_number=1),
+                    SimpleNamespace(fixture_id=3, gameweek_number=3),
+                ],
+            )
+            for i, position in enumerate(positions)
+        ]
+        self.starters = [0, 2, 3, 4, 7, 8, 9, 10, 12, 13, 14]
+        self.bench = [1, 5, 6, 11]
+        self.snapshot = SimpleNamespace(
+            players=self.players,
+            gameweeks=[SimpleNamespace(number=i, is_next=i == 1) for i in range(1, 7)],
+            current_manager_team_picks=LineUp(
+                captain_player_id=1,
+                vice_captain_player_id=2,
+                starting_player_ids=self.starters,
+                substitute_player_ids=self.bench,
+            ),
+            get_player_by_id=lambda pid: self.players[pid],
+        )
+        self.data = AppData(
+            self.snapshot,
+            SimpleNamespace(
+                results=[
+                    SimpleNamespace(
+                        player_id=i,
+                        fixture_id=fixture,
+                        predicted_points=(20 if i == 15 and fixture == 3 else 1),
+                    )
+                    for i in range(16)
+                    for fixture in (1, 2, 3)
+                ]
+            ),
+        )
+
+    def test_forecasts_keep_current_picks_and_optimise_each_week(self):
+        players, totals = build_chip_forecasts(self.data)
+        self.assertEqual(players.shape, (3, 15))
+        self.assertEqual(players.index.tolist(), ["GW1", "GW2", "GW3"])
+        self.assertEqual(totals["Current bench"].tolist(), [8, 0, 4])
+        self.assertEqual(totals["Current starting XI"].tolist(), [22, 0, 11])
+        self.assertEqual(totals["Optimal starting XI"].tolist(), [22, 0, 30])
+        forecast = {i: 20 if i == 15 else 1 for i in range(16)}
+        xi = optimal_starting_xi(self.snapshot, forecast)
+        self.assertEqual(len(xi.starting_player_ids), 11)
+        self.assertIn(15, xi.starting_player_ids)
+        # A high-scoring player cannot enter an XI if a supporting squad is unaffordable.
+        self.players[15].value = 1000
+        self.assertNotIn(
+            15, optimal_starting_xi(self.snapshot, forecast).starting_player_ids
+        )
+
+    def test_chip_tab_renders_three_charts(self):
+        def page():
+            from chips_fixture import data
+
+            from app.components.my_team.chips import render_chips
+
+            render_chips(data)
+
+        with patch.dict(sys.modules, chips_fixture=SimpleNamespace(data=self.data)):
+            app = AppTest.from_function(page).run()
+        self.assertFalse(app.exception)
+        self.assertEqual(len(app.get("vega_lite_chart")), 3)
+        self.assertEqual(
+            [s.value for s in app.subheader],
+            ["Chips", "Triple captain", "Bench boost", "Free hit / Wildcard"],
+        )
+
+    def test_no_future_fixtures(self):
+        for player in self.players:
+            player.upcoming_fixtures = []
+        players, totals = build_chip_forecasts(self.data)
+        self.assertTrue(players.empty)
+        self.assertTrue(totals.empty)
+
+
+if __name__ == "__main__":
+    unittest.main()

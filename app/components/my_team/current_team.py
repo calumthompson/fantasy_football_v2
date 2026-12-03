@@ -15,7 +15,7 @@ def render_current_team(app_data: AppData) -> None:
     st.subheader("Current squad")
     render_team_table(
         app_data,
-        picks.selected_player_ids,
+        picks.starting_player_ids,
         picks.substitute_player_ids,
         picks.captain_player_id,
         picks.vice_captain_player_id,

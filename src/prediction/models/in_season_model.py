@@ -1,4 +1,4 @@
-import pandas as pd
+import numpy as np
 
 from domain.snapshot import FPLSnapshot
 from prediction.artifacts.io import IN_SEASON_ARTIFACT_PATH
@@ -40,54 +40,47 @@ ROLLING_FEATURES = (
 
 class InSeasonModelRunner(BaseCatBoostModel):
 
-    def _generate_dataframe_from_snapshot(self, snapshot: FPLSnapshot) -> pd.DataFrame:
-
-        rows = []
-
-        for player in snapshot.players:
-            for fixture in player.this_season_performance:
-
-                rows.append(
-                    {
-                        "player_id": player.player_id,
-                        "fixture_id": fixture.fixture_id,
-                        "kickoff_time": fixture.kickoff_time.date(),
-                        **{
-                            feature: getattr(fixture, feature)
-                            for feature in ROLLING_FEATURES
-                        },
-                    }
-                )
-
-        df = pd.DataFrame(rows).sort_values(["player_id", "kickoff_time"])
-
-        player_level_grouping = df.groupby("player_id", sort=False)
-
-        calculated_features = {}
-        for window in ROLLING_WINDOWS:
-            rolling_values = player_level_grouping[list(ROLLING_FEATURES)].rolling(
-                window=window,
-                min_periods=1,
+    def _generate_records_from_snapshot(self, snapshot: FPLSnapshot) -> list[dict]:
+        records = []
+        for player in sorted(snapshot.players, key=lambda p: p.player_id):
+            history = sorted(
+                player.this_season_performance, key=lambda f: f.kickoff_time.date()
             )
-            for aggregation, values in (
-                ("mean", rolling_values.mean()),
-                ("stdev", rolling_values.std(ddof=0)),
-            ):
-                values = values.reset_index(level="player_id", drop=True).sort_index()
-                for feature in ROLLING_FEATURES:
-                    calculated_features[
-                        f"calc_{feature}_{aggregation}_last_{window}_fixtures"
-                    ] = values[feature]
-
-        df = pd.concat([df, pd.DataFrame(calculated_features, index=df.index)], axis=1)
-
-        # We only want to score data as of the most recent fixture per player
-        return (
-            df.sort_values(["player_id", "kickoff_time"])
-            .groupby("player_id")
-            .last()
-            .reset_index()
-        )
+            if not history:
+                continue
+            # Score the most recent history, including that fixture, as before.
+            latest = history[-1]
+            record = {
+                "player_id": player.player_id,
+                "fixture_id": latest.fixture_id,
+                "kickoff_time": latest.kickoff_time.date(),
+            }
+            for feature in ROLLING_FEATURES:
+                values = np.array(
+                    [
+                        np.nan if getattr(f, feature) is None else getattr(f, feature)
+                        for f in history
+                    ],
+                    dtype=float,
+                )
+                valid = values[~np.isnan(values)]
+                record[feature] = float(valid[-1]) if valid.size else np.nan
+                for window in ROLLING_WINDOWS:
+                    # The old groupby.last() selected the last non-null rolling
+                    # value, even when the most recent window was entirely null.
+                    for end in range(len(values), 0, -1):
+                        sample = values[max(0, end - window) : end]
+                        sample = sample[~np.isnan(sample)]
+                        if sample.size:
+                            break
+                    record[f"calc_{feature}_mean_last_{window}_fixtures"] = (
+                        float(sample.mean()) if sample.size else np.nan
+                    )
+                    record[f"calc_{feature}_stdev_last_{window}_fixtures"] = (
+                        float(sample.std(ddof=0)) if sample.size else np.nan
+                    )
+            records.append(record)
+        return records
 
 
 in_season_model = InSeasonModelRunner(artifact_path=IN_SEASON_ARTIFACT_PATH)

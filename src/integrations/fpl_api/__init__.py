@@ -1,5 +1,6 @@
 from domain.gameweek import Fixture, GameWeek
-from domain.manager import Manager, ManagerTeamPicks
+from domain.lineup import LineUp
+from domain.manager import Manager
 from domain.models import (
     Team,
 )
@@ -25,8 +26,8 @@ __all__ = [
     "FPLSnapshot",
     "Fixture",
     "GameWeek",
+    "LineUp",
     "Manager",
-    "ManagerTeamPicks",
     "Player",
     "PlayerFixturePerformance",
     "PlayerPerformanceStats",

@@ -98,10 +98,7 @@ def render_transfer_recommendation(
 
 def _render_recommended_lineup(app_data: AppData, transfer) -> None:
     try:
-        squad_ids = set(
-            app_data.snapshot.current_manager_team_picks.selected_player_ids
-            + app_data.snapshot.current_manager_team_picks.substitute_player_ids
-        )
+        squad_ids = set(app_data.snapshot.current_manager_team_picks.player_ids)
         squad_ids.difference_update(transfer.outgoing_player_ids)
         squad_ids.update(transfer.incoming_player_ids)
         lineup = recommend_lineup(

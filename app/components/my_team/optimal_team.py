@@ -1,4 +1,3 @@
-import pandas as pd
 import streamlit as st
 
 from app.components.my_team.team_table import (
@@ -33,29 +32,20 @@ def render_optimal_team(app_data: AppData, number_of_gameweeks: int = 5) -> None
         if len(gameweeks) == 1
         else f"GW{gameweeks[0]}–GW{gameweeks[-1]}"
     )
-    candidates = pd.DataFrame(
-        [
-            {
-                "player_id": player.player_id,
-                "name": player.web_name,
-                "position": player.position,
-                "team": player.team_name,
-                "value": player.value,
-                "Forecast": sum(
-                    _forecast_points_by_gameweek(
-                        player, gameweeks, predictions, app_data.playing_chance_haircut
-                    ).values()
-                ),
-            }
-            for player in snapshot.players
-        ]
-    )
+    forecast = {
+        player.player_id: sum(
+            _forecast_points_by_gameweek(
+                player, gameweeks, predictions, app_data.playing_chance_haircut
+            ).values()
+        )
+        for player in snapshot.players
+    }
     try:
-        squad = create_optimal_team(candidates, target_column="Forecast")
+        squad = create_optimal_team(snapshot, forecast)
         lineup = recommend_lineup(
             snapshot,
             app_data.predictions,
-            set(squad["player_id"]),
+            set(squad),
             app_data.playing_chance_haircut,
         )
     except ValueError as error:
@@ -64,7 +54,11 @@ def render_optimal_team(app_data: AppData, number_of_gameweeks: int = 5) -> None
 
     columns = st.columns(2)
     columns[0].metric(
-        f"{gameweek_label} squad forecast", f"{squad['Forecast'].sum():.2f} pts"
+        f"{gameweek_label} squad forecast",
+        f"{sum(forecast[pid] for pid in squad):.2f} pts",
     )
-    columns[1].metric("Squad cost", f"£{squad['value'].sum() / 10:.1f}m")
+    columns[1].metric(
+        "Squad cost",
+        f"£{sum(snapshot.get_player_by_id(pid).value for pid in squad) / 10:.1f}m",
+    )
     render_lineup(app_data, lineup)

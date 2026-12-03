@@ -9,7 +9,8 @@ from pydantic import BaseModel, ValidationError
 from tqdm import tqdm
 
 from domain.gameweek import Fixture, GameWeek
-from domain.manager import Manager, ManagerTeamPicks, RivalTeam
+from domain.lineup import LineUp
+from domain.manager import Manager, RivalTeam
 from domain.models import (
     Team,
 )
@@ -321,7 +322,7 @@ class FPLParser:
             raise FPLAPIError(f"Unable to parse FPL manager data: {error}") from error
 
     @staticmethod
-    def parse_manager_team_picks(record: dict[str, Any]) -> ManagerTeamPicks:
+    def parse_manager_team_picks(record: dict[str, Any]) -> LineUp:
         try:
             picks = record["picks"]
             if not isinstance(picks, list) or not all(
@@ -340,12 +341,16 @@ class FPLParser:
             if len(vice_captain_ids) != 1:
                 raise ValueError("manager picks must contain exactly one vice-captain")
 
-            return ManagerTeamPicks(
-                selected_player_ids=[
-                    pick["element"] for pick in picks if pick["multiplier"] >= 1
+            # Pick positions preserve the XI and bench even during Bench Boost,
+            # when every player's multiplier is non-zero.
+            picks = sorted(picks, key=lambda pick: pick["position"])
+            return LineUp(
+                gameweek=record.get("entry_history", {}).get("event"),
+                starting_player_ids=[
+                    pick["element"] for pick in picks if pick["position"] <= 11
                 ],
                 substitute_player_ids=[
-                    pick["element"] for pick in picks if pick["multiplier"] == 0
+                    pick["element"] for pick in picks if pick["position"] > 11
                 ],
                 captain_player_id=captain_ids[0],
                 vice_captain_player_id=vice_captain_ids[0],
@@ -519,7 +524,7 @@ class FPLAPIClient:
 
     def load_recommendation_team(
         self, gameweek: int, latest_team_data: dict[str, Any]
-    ) -> tuple[ManagerTeamPicks, int, int] | None:
+    ) -> tuple[LineUp, int, int] | None:
         """Find the latest squad and bank from a gameweek without a Free Hit."""
         for candidate in range(gameweek, 0, -1):
             record = (

@@ -2,6 +2,7 @@ import pandas as pd
 import streamlit as st
 
 from app.services.app_data import AppData
+from domain.lineup import LineUp
 from prediction.availability import adjust_for_availability
 from settings import DEFAULT_PLAYING_CHANCE_HAIRCUT
 
@@ -168,9 +169,9 @@ def render_team_table(
     )
 
 
-def render_lineup(app_data: AppData, lineup, outgoing=()) -> None:
+def render_lineup(app_data: AppData, lineup: LineUp, outgoing=()) -> None:
     picks = app_data.snapshot.current_manager_team_picks
-    current_starters = set(picks.selected_player_ids)
+    current_starters = set(picks.starting_player_ids)
     current_bench = set(picks.substitute_player_ids)
     changes = {}
     for player_id in lineup.starting_player_ids + lineup.substitute_player_ids:

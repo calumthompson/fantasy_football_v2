@@ -1,42 +1,66 @@
 from dataclasses import dataclass
 
-import pandas as pd
 import pulp
 
+from domain.lineup import LineUp
+from domain.player import Player
 from domain.snapshot import FPLSnapshot
 from prediction.availability import adjust_for_availability
 from prediction.models.base_model import ModelResult
 from settings import DEFAULT_PLAYING_CHANCE_HAIRCUT
 
-
-@dataclass(frozen=True)
-class TransferRecommendation:
-    """The best legal one-player transfer for a manager's current squad."""
-
-    outgoing_player_id: int
-    outgoing_player_name: str
-    incoming_player_id: int
-    incoming_player_name: str
-    position: str
-    outgoing_value: int
-    incoming_value: int
-    bank: int
-    outgoing_predicted_points: float
-    incoming_predicted_points: float
-    predicted_points_gain: float
-    gameweeks: tuple[int, ...]
+SQUAD_POSITION_COUNTS = {"GKP": 2, "DEF": 5, "MID": 5, "FWD": 3}
+STARTING_POSITION_LIMITS = {"GKP": (1, 1), "DEF": (3, 5), "MID": (2, 5), "FWD": (1, 3)}
+SQUAD_BUDGET = 1000  # Prices are stored in tenths of a million pounds.
+MAX_PLAYERS_PER_CLUB = 3
 
 
-@dataclass(frozen=True)
-class LineupRecommendation:
-    """Recommended starters, captaincy, and substitutes for one gameweek."""
+def _build_squad_problem(
+    name: str, candidates: list[Player], budget: int
+) -> tuple[pulp.LpProblem, dict[int, pulp.LpVariable]]:
+    """Create the shared legal 15-player squad model; callers set the objective."""
+    problem = pulp.LpProblem(name, pulp.LpMaximize)
+    selected = {
+        p.player_id: pulp.LpVariable(f"squad_{p.player_id}", cat="Binary")
+        for p in candidates
+    }
+    problem += pulp.lpSum(selected[p.player_id] * p.value for p in candidates) <= budget
+    for position, count in SQUAD_POSITION_COUNTS.items():
+        problem += (
+            pulp.lpSum(
+                selected[p.player_id] for p in candidates if p.position == position
+            )
+            == count
+        )
+    for club in {p.team_season_id for p in candidates}:
+        problem += (
+            pulp.lpSum(
+                selected[p.player_id] for p in candidates if p.team_season_id == club
+            )
+            <= MAX_PLAYERS_PER_CLUB
+        )
+    return problem, selected
 
-    gameweek: int
-    starting_player_ids: tuple[int, ...]
-    substitute_player_ids: tuple[int, ...]
-    captain_player_id: int
-    vice_captain_player_id: int
-    predicted_points: dict[int, float]
+
+def _add_starting_constraints(
+    problem: pulp.LpProblem,
+    positions: dict[int, str],
+    starters: dict[int, pulp.LpVariable],
+) -> None:
+    """Require eleven starters in a legal formation."""
+    problem += pulp.lpSum(starters.values()) == 11
+    for position, (minimum, maximum) in STARTING_POSITION_LIMITS.items():
+        count = pulp.lpSum(
+            starters[pid] for pid in starters if positions[pid] == position
+        )
+        problem += count >= minimum
+        problem += count <= maximum
+
+
+def _solve(problem: pulp.LpProblem, description: str) -> None:
+    status = problem.solve(pulp.HiGHS(msg=False))
+    if pulp.LpStatus[status] != "Optimal":
+        raise ValueError(f"No valid {description} found: {pulp.LpStatus[status]}")
 
 
 def _get_upcoming_gameweeks(snapshot: FPLSnapshot) -> list[int]:
@@ -80,89 +104,6 @@ def _forecast_player_points(
     }
 
 
-def recommend_transfer(
-    snapshot: FPLSnapshot,
-    predictions: ModelResult,
-    number_of_gameweeks: int = 5,
-    playing_chance_haircut: float = DEFAULT_PLAYING_CHANCE_HAIRCUT,
-) -> TransferRecommendation:
-    """Return the legal transfer with the largest forecast gain.
-
-    Fixture predictions are summed across the next ``number_of_gameweeks``.
-    The incoming player must play in the same position, keep the squad within
-    the three-player club limit, and cost no more than the manager's bank plus
-    the outgoing player's value.
-
-    The public FPL picks endpoint does not expose purchase/selling prices, so
-    the MVP uses each player's current value as their sale value.
-    """
-    if number_of_gameweeks < 1:
-        raise ValueError("number_of_gameweeks must be at least 1")
-
-    available_gameweeks = _get_upcoming_gameweeks(snapshot)
-    gameweeks = tuple(available_gameweeks[:number_of_gameweeks])
-    if not gameweeks:
-        raise ValueError("No upcoming gameweeks are available")
-
-    forecast = _forecast_player_points(
-        snapshot, predictions, set(gameweeks), playing_chance_haircut
-    )
-
-    picked_ids = set(
-        snapshot.current_manager_team_picks.selected_player_ids
-        + snapshot.current_manager_team_picks.substitute_player_ids
-    )
-    squad = [snapshot.get_player_by_id(player_id) for player_id in sorted(picked_ids)]
-    club_counts: dict[int, int] = {}
-    for player in squad:
-        club_counts[player.team_season_id] = (
-            club_counts.get(player.team_season_id, 0) + 1
-        )
-
-    best: TransferRecommendation | None = None
-    for outgoing in squad:
-        maximum_price = snapshot.manager.bank + outgoing.value
-        for incoming in snapshot.players:
-            if incoming.player_id in picked_ids:
-                continue
-            if incoming.position_id != outgoing.position_id:
-                continue
-            if incoming.value > maximum_price:
-                continue
-
-            incoming_club_count = club_counts.get(incoming.team_season_id, 0)
-            if incoming.team_season_id == outgoing.team_season_id:
-                incoming_club_count -= 1
-            if incoming_club_count >= 3:
-                continue
-
-            outgoing_points = forecast[outgoing.player_id]
-            incoming_points = forecast[incoming.player_id]
-            recommendation = TransferRecommendation(
-                outgoing_player_id=outgoing.player_id,
-                outgoing_player_name=outgoing.web_name,
-                incoming_player_id=incoming.player_id,
-                incoming_player_name=incoming.web_name,
-                position=outgoing.position,
-                outgoing_value=outgoing.value,
-                incoming_value=incoming.value,
-                bank=snapshot.manager.bank,
-                outgoing_predicted_points=outgoing_points,
-                incoming_predicted_points=incoming_points,
-                predicted_points_gain=incoming_points - outgoing_points,
-                gameweeks=gameweeks,
-            )
-            if (
-                best is None
-                or recommendation.predicted_points_gain > best.predicted_points_gain
-            ):
-                best = recommendation
-
-    if best is None:
-        raise ValueError("No legal transfer is available")
-    return best
-
-
 @dataclass(frozen=True)
 class TransferPlan:
     """A jointly optimised set of transfers, using at most the requested limit."""
@@ -196,10 +137,7 @@ def recommend_transfers(
     gameweeks = tuple(_get_upcoming_gameweeks(snapshot)[:number_of_gameweeks])
     if not gameweeks:
         raise ValueError("No upcoming gameweeks are available")
-    picked_ids = set(
-        snapshot.current_manager_team_picks.selected_player_ids
-        + snapshot.current_manager_team_picks.substitute_player_ids
-    )
+    picked_ids = set(snapshot.current_manager_team_picks.player_ids)
     if len(picked_ids) != 15:
         raise ValueError("A valid squad must contain exactly 15 players")
     forced_outgoing_ids = set(forced_outgoing_ids or ())
@@ -219,11 +157,11 @@ def recommend_transfers(
     forecast = _forecast_player_points(
         snapshot, predictions, set(gameweeks), playing_chance_haircut
     )
-    problem = pulp.LpProblem("recommended_transfers", pulp.LpMaximize)
-    selected = {
-        player.player_id: pulp.LpVariable(f"squad_{player.player_id}", cat="Binary")
-        for player in snapshot.players
-    }
+    problem, selected = _build_squad_problem(
+        "recommended_transfers",
+        snapshot.players,
+        squad_value + snapshot.manager.bank,
+    )
     for pid in forced_outgoing_ids:
         problem += selected[pid] == 0
     for pid in forced_incoming_ids:
@@ -232,39 +170,11 @@ def recommend_transfers(
     transfers = pulp.lpSum(selected[pid] for pid in selected if pid not in picked_ids)
     problem += score
     problem += transfers <= number_of_transfers
-    problem += (
-        pulp.lpSum(selected[p.player_id] * p.value for p in snapshot.players)
-        <= squad_value + snapshot.manager.bank
-    )
-    for position, count in {"GKP": 2, "DEF": 5, "MID": 5, "FWD": 3}.items():
-        problem += (
-            pulp.lpSum(
-                selected[p.player_id]
-                for p in snapshot.players
-                if p.position == position
-            )
-            == count
-        )
-    for club in {p.team_season_id for p in snapshot.players}:
-        problem += (
-            pulp.lpSum(
-                selected[p.player_id]
-                for p in snapshot.players
-                if p.team_season_id == club
-            )
-            <= 3
-        )
-
-    def solve():
-        status = problem.solve(pulp.HiGHS(msg=False))
-        if pulp.LpStatus[status] != "Optimal":
-            raise ValueError(f"No valid transfers found: {pulp.LpStatus[status]}")
-
-    solve()
+    _solve(problem, "transfers")
     best_score = pulp.value(score)
     problem += score >= best_score - 1e-7
     problem.setObjective(-transfers)
-    solve()
+    _solve(problem, "transfers")
     final_ids = {pid for pid, variable in selected.items() if variable.value() > 0.5}
     return TransferPlan(
         outgoing_player_ids=tuple(sorted(picked_ids - final_ids)),
@@ -278,30 +188,12 @@ def recommend_transfers(
     )
 
 
-def recommend_lineup_after_transfer(
-    snapshot: FPLSnapshot,
-    predictions: ModelResult,
-    transfer: TransferRecommendation | None,
-    playing_chance_haircut: float = DEFAULT_PLAYING_CHANCE_HAIRCUT,
-) -> LineupRecommendation:
-    """Optimise the next-gameweek XI after applying a recommended transfer."""
-    squad_ids = set(
-        snapshot.current_manager_team_picks.selected_player_ids
-        + snapshot.current_manager_team_picks.substitute_player_ids
-    )
-    if transfer is not None:
-        squad_ids.remove(transfer.outgoing_player_id)
-        squad_ids.add(transfer.incoming_player_id)
-
-    return recommend_lineup(snapshot, predictions, squad_ids, playing_chance_haircut)
-
-
 def recommend_lineup(
     snapshot: FPLSnapshot,
     predictions: ModelResult,
     squad_ids: set[int],
     playing_chance_haircut: float = DEFAULT_PLAYING_CHANCE_HAIRCUT,
-) -> LineupRecommendation:
+) -> LineUp:
     """Optimise next-gameweek starters and captaincy for any 15-player squad."""
     upcoming_gameweeks = _get_upcoming_gameweeks(snapshot)
     if not upcoming_gameweeks:
@@ -323,30 +215,26 @@ def recommend_lineup(
     problem += pulp.lpSum(
         selected[player.player_id] * forecast[player.player_id] for player in squad
     )
-    problem += pulp.lpSum(selected.values()) == 11
-
-    position_limits = {
-        "GKP": (1, 1),
-        "DEF": (3, 5),
-        "MID": (2, 5),
-        "FWD": (1, 3),
-    }
-    for position, (minimum, maximum) in position_limits.items():
-        position_players = [
-            selected[player.player_id]
-            for player in squad
-            if player.position == position
-        ]
-        problem += pulp.lpSum(position_players) >= minimum
-        problem += pulp.lpSum(position_players) <= maximum
-
-    status = problem.solve(pulp.HiGHS(msg=False))
-    if pulp.LpStatus[status] != "Optimal":
-        raise ValueError(f"No valid lineup found: {pulp.LpStatus[status]}")
+    _add_starting_constraints(
+        problem, {p.player_id: p.position for p in squad}, selected
+    )
+    _solve(problem, "lineup")
 
     starting_ids = {
         player.player_id for player in squad if selected[player.player_id].value() > 0.5
     }
+    return _build_lineup(snapshot, squad_ids, starting_ids, forecast, gameweek)
+
+
+def _build_lineup(
+    snapshot: FPLSnapshot,
+    squad_ids: set[int],
+    starting_ids: set[int],
+    forecast: dict[int, float],
+    gameweek: int | None,
+) -> LineUp:
+    """Assign captaincy and bench order consistently for every optimised lineup."""
+    squad = [snapshot.get_player_by_id(pid) for pid in squad_ids]
     starters = sorted(
         (player for player in squad if player.player_id in starting_ids),
         key=lambda player: (-forecast[player.player_id], player.web_name),
@@ -368,7 +256,7 @@ def recommend_lineup(
         key=lambda player: (-forecast[player.player_id], player.web_name),
     )
 
-    return LineupRecommendation(
+    return LineUp(
         gameweek=gameweek,
         starting_player_ids=tuple(player.player_id for player in starters),
         substitute_player_ids=tuple(
@@ -382,71 +270,47 @@ def recommend_lineup(
 
 
 def create_optimal_team(
-    data: pd.DataFrame,
-    target_column: str,
-    excluded_player_names: list[str] | None = None,
-) -> pd.DataFrame:
-    """Return the highest-scoring valid FPL squad within a £100m budget.
-
-    Args:
-        data: Candidate players and their squad attributes.
-        target_column: Column maximised by the optimiser.
-        excluded_player_names: Player names that cannot be selected.
-    """
-    position_constraints = {
-        "GKP": 2,
-        "DEF": 5,
-        "MID": 5,
-        "FWD": 3,
-    }
-
-    budget = 1000  # Player values are stored in tenths of a million pounds.
-    max_players_per_team = 3
-
-    required_columns = {"name", "position", "team", "value", target_column}
-    missing_columns = required_columns.difference(data.columns)
-    if missing_columns:
-        raise ValueError(f"Missing required columns: {sorted(missing_columns)}")
-
-    excluded_player_names = excluded_player_names or []
-    players = data.loc[~data["name"].isin(excluded_player_names)].reset_index(drop=True)
-    if players[["position", "team", "value", target_column]].isna().any().any():
-        raise ValueError("Position, team, value, and forecast columns cannot be null.")
-
-    problem = pulp.LpProblem("the_draft", pulp.LpMaximize)
-    selected = {
-        index: pulp.LpVariable(f"select_{index}", cat="Binary")
-        for index in players.index
-    }
-
+    snapshot: FPLSnapshot,
+    forecast: dict[int, float],
+    excluded_player_ids: set[int] | None = None,
+) -> tuple[int, ...]:
+    """Return IDs for the highest-scoring legal 15-player squad within £100m."""
+    excluded = excluded_player_ids or set()
+    players = [p for p in snapshot.players if p.player_id not in excluded]
+    problem, selected = _build_squad_problem("the_draft", players, SQUAD_BUDGET)
     problem += pulp.lpSum(
-        selected[index] * players.at[index, target_column] for index in players.index
+        selected[p.player_id] * forecast[p.player_id] for p in players
     )
-    problem += (
-        pulp.lpSum(
-            selected[index] * players.at[index, "value"] for index in players.index
-        )
-        <= budget
+    _solve(problem, "team")
+    return tuple(
+        sorted(pid for pid, variable in selected.items() if variable.value() > 0.5)
     )
 
-    for position, required_count in position_constraints.items():
-        matching_players = players.index[players["position"] == position]
-        problem += (
-            pulp.lpSum(selected[index] for index in matching_players) == required_count
-        )
 
-    for team in players["team"].unique():
-        matching_players = players.index[players["team"] == team]
-        problem += (
-            pulp.lpSum(selected[index] for index in matching_players)
-            <= max_players_per_team
-        )
-
-    status = problem.solve(pulp.HiGHS(msg=False))
-    if pulp.LpStatus[status] != "Optimal":
-        raise ValueError(f"No valid team found: {pulp.LpStatus[status]}")
-
-    selected_indices = [
-        index for index in players.index if selected[index].value() > 0.5
-    ]
-    return players.loc[selected_indices].reset_index(drop=True)
+def optimal_starting_xi(
+    snapshot: FPLSnapshot,
+    forecast: dict[int, float],
+    budget: int = SQUAD_BUDGET,
+    gameweek: int | None = None,
+) -> LineUp:
+    """Maximise XI points with a legal, affordable 15-player supporting squad."""
+    candidates = snapshot.players
+    problem, squad = _build_squad_problem("optimal_starting_xi", candidates, budget)
+    starters = {
+        p.player_id: pulp.LpVariable(f"start_{p.player_id}", cat="Binary")
+        for p in snapshot.players
+    }
+    problem += pulp.lpSum(starters[pid] * forecast[pid] for pid in starters)
+    for pid, selected in squad.items():
+        problem += starters[pid] <= selected
+    _add_starting_constraints(
+        problem, {p.player_id: p.position for p in candidates}, starters
+    )
+    _solve(problem, "optimal XI")
+    return _build_lineup(
+        snapshot,
+        {pid for pid, variable in squad.items() if variable.value() > 0.5},
+        {pid for pid, variable in starters.items() if variable.value() > 0.5},
+        forecast,
+        gameweek,
+    )
