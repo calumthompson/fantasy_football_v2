@@ -123,6 +123,18 @@ class OptimiserSolverTests(unittest.TestCase):
         self.assertEqual(
             set(lineup.starting_player_ids + lineup.substitute_player_ids), final_ids
         )
+        # Keeping £1.0m back requires a cheaper squad instead of the upgrade.
+        reserved = recommend_transfers(
+            snapshot, predictions, number_of_transfers=2, minimum_remaining_bank=10
+        )
+        self.assertEqual(reserved.incoming_player_ids, (15,))
+        self.assertEqual(reserved.remaining_bank, 10)
+        with self.assertRaisesRegex(ValueError, "No valid transfers"):
+            recommend_transfers(
+                snapshot, predictions, number_of_transfers=0, minimum_remaining_bank=1
+            )
+        with self.assertRaisesRegex(ValueError, "non-negative"):
+            recommend_transfers(snapshot, predictions, minimum_remaining_bank=-1)
         # A required expensive incoming player needs an extra funding transfer.
         forced = recommend_transfers(
             snapshot, predictions, number_of_transfers=2, forced_incoming_ids={16}

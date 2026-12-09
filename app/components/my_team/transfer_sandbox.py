@@ -38,7 +38,10 @@ def build_squad_forecast(
 
 
 def render_transfer_sandbox(
-    app_data: AppData, number_of_gameweeks: int = 5, number_of_transfers: int = 1
+    app_data: AppData,
+    number_of_gameweeks: int = 5,
+    number_of_transfers: int = 1,
+    minimum_remaining_bank: int = 0,
 ) -> None:
     st.subheader("Transfer sandbox")
     if app_data.snapshot.recommendation_team_picks is None:
@@ -78,6 +81,7 @@ def render_transfer_sandbox(
     )
     settings = {
         "number_of_transfers": number_of_transfers,
+        "minimum_remaining_bank": minimum_remaining_bank,
         "number_of_gameweeks": number_of_gameweeks,
         "playing_chance_haircut": app_data.playing_chance_haircut,
     }
@@ -93,7 +97,7 @@ def render_transfer_sandbox(
     except ValueError as error:
         st.warning(
             f"Cannot complete these transfers: {error}. "
-            "Try changing your selections or increasing Maximum transfers in the sidebar. "
+            "Try changing your selections, increasing Maximum transfers, or lowering the minimum remaining bank in the sidebar. "
             "The completed squad must fit the budget, position quotas and three-player club limit."
         )
         return

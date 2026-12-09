@@ -157,13 +157,17 @@ def recommend_transfers(
     playing_chance_haircut: float = DEFAULT_PLAYING_CHANCE_HAIRCUT,
     forced_outgoing_ids: set[int] | None = None,
     forced_incoming_ids: set[int] | None = None,
+    minimum_remaining_bank: int = 0,
 ) -> TransferPlan:
     """Maximise weekly best-XI forecasts within a shared budget and transfer limit.
 
     Forced players must leave or join the squad within the transfer limit.
     Sale values use current prices. XI gains include captaincy but not transfer hits.
+    Minimum remaining bank is expressed in tenths of a million pounds.
     Among equally scoring squads, prefer the one requiring fewer transfers.
     """
+    if type(minimum_remaining_bank) is not int or minimum_remaining_bank < 0:
+        raise ValueError("minimum_remaining_bank must be a non-negative integer")
     if not 0 <= number_of_transfers <= 15:
         raise ValueError("number_of_transfers must be between 0 and 15")
     if number_of_gameweeks < 1:
@@ -199,7 +203,7 @@ def recommend_transfers(
     problem, selected = _build_squad_problem(
         "recommended_transfers",
         snapshot.players,
-        squad_value + snapshot.manager.bank,
+        squad_value + snapshot.manager.bank - minimum_remaining_bank,
     )
     for pid in forced_outgoing_ids:
         problem += selected[pid] == 0

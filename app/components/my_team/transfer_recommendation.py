@@ -33,7 +33,10 @@ def recommendation_app_data(app_data: AppData) -> AppData:
 
 
 def render_transfer_recommendation(
-    app_data: AppData, number_of_gameweeks: int = 5, number_of_transfers: int = 1
+    app_data: AppData,
+    number_of_gameweeks: int = 5,
+    number_of_transfers: int = 1,
+    minimum_remaining_bank: int = 0,
 ) -> None:
     """Show the best forecast transfers within the selected swap limit."""
     st.subheader("Recommended transfers")
@@ -54,6 +57,7 @@ def render_transfer_recommendation(
             app_data.predictions,
             number_of_gameweeks=number_of_gameweeks,
             number_of_transfers=number_of_transfers,
+            minimum_remaining_bank=minimum_remaining_bank,
             playing_chance_haircut=app_data.playing_chance_haircut,
         )
     except ValueError as error:
@@ -115,6 +119,7 @@ def render_transfer_recommendation(
     st.caption(
         f"Up to {number_of_transfers} transfers allowed. "
         f"Remaining bank: {_format_price(recommendation.remaining_bank)}. "
+        f"Minimum required: {_format_price(minimum_remaining_bank)}. "
         "Sale values use current prices because exact selling prices are unavailable. "
         "Compares the best legal XI each week before and after transfers, including captaincy. "
         "Transfer hits are not deducted."
