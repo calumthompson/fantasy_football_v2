@@ -62,7 +62,7 @@ class OptimiserSolverTests(unittest.TestCase):
             player.value = 50
             player.team_season_id = i % 5
         # Selling the defender funds the forward; neither is affordable alone
-        # with a positive gain, but together they improve the squad by 9 points.
+        # with a positive gain, but together they improve the XI including captaincy by 20 points.
         for pid, position, value in [(15, "DEF", 40), (16, "FWD", 60)]:
             self.players.append(
                 SimpleNamespace(
@@ -107,7 +107,7 @@ class OptimiserSolverTests(unittest.TestCase):
         plan = recommend_transfers(snapshot, predictions, number_of_transfers=2)
         self.assertEqual(plan.incoming_player_ids, (15, 16))
         self.assertEqual(len(plan.outgoing_player_ids), 2)
-        self.assertAlmostEqual(plan.predicted_points_gain, 9)
+        self.assertAlmostEqual(plan.predicted_points_gain, 20)
         self.assertEqual(plan.remaining_bank, 0)
         final_ids = (set(range(15)) - set(plan.outgoing_player_ids)) | set(
             plan.incoming_player_ids
@@ -134,7 +134,7 @@ class OptimiserSolverTests(unittest.TestCase):
         forced = recommend_transfers(snapshot, predictions, forced_outgoing_ids={2})
         self.assertIn(2, forced.outgoing_player_ids)
         self.assertEqual(forced.incoming_player_ids, (15,))
-        self.assertAlmostEqual(forced.predicted_points_gain, -1)
+        self.assertAlmostEqual(forced.predicted_points_gain, 0)
         for kwargs in (
             {"forced_incoming_ids": {999}},
             {"forced_incoming_ids": {2}},

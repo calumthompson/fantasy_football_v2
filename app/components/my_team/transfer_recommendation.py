@@ -4,7 +4,12 @@ import streamlit as st
 
 from app.components.my_team.team_table import render_lineup
 from app.services.app_data import AppData
-from optimiser import _forecast_player_points, recommend_lineup, recommend_transfers
+from optimiser import (
+    _forecast_player_points,
+    forecast_xi_points,
+    recommend_lineup,
+    recommend_transfers,
+)
 
 
 def _format_price(value: int) -> str:
@@ -55,6 +60,13 @@ def render_transfer_recommendation(
         st.info(f"No transfer recommendation available: {error}")
         return
 
+    next_week = recommendation.gameweeks[0]
+    next_week_forecast = _forecast_player_points(
+        app_data.snapshot,
+        app_data.predictions,
+        {next_week},
+        app_data.playing_chance_haircut,
+    )
     gameweek_label = (
         f"GW{recommendation.gameweeks[0]}"
         if len(recommendation.gameweeks) == 1
@@ -81,32 +93,31 @@ def render_transfer_recommendation(
             for player_id in player_ids:
                 player = snapshot.get_player_by_id(player_id)
                 column.write(
-                    f"{player.web_name} ({player.position}) — {_format_price(player.value)}"
+                    f"{player.web_name} ({player.position}) — {_format_price(player.value)} · "
+                    f"GW{next_week}: {next_week_forecast[player_id]:.2f} pts"
                 )
-    next_week = recommendation.gameweeks[0]
-    next_week_forecast = _forecast_player_points(
-        app_data.snapshot,
-        app_data.predictions,
-        {next_week},
-        app_data.playing_chance_haircut,
+    current_ids = set(app_data.snapshot.current_manager_team_picks.player_ids)
+    new_ids = (current_ids - set(recommendation.outgoing_player_ids)) | set(
+        recommendation.incoming_player_ids
     )
-    next_week_gain = sum(
-        next_week_forecast[pid] for pid in recommendation.incoming_player_ids
-    ) - sum(next_week_forecast[pid] for pid in recommendation.outgoing_player_ids)
+    next_week_gain = forecast_xi_points(
+        app_data.snapshot, new_ids, next_week_forecast
+    ) - forecast_xi_points(app_data.snapshot, current_ids, next_week_forecast)
     columns = st.columns(2)
     columns[0].metric(
-        f"Forecast gain next week (GW{next_week})",
+        f"XI forecast gain next week (GW{next_week})",
         f"{next_week_gain:+.2f} pts",
     )
     columns[1].metric(
-        f"Average weekly uplift ({gameweek_label})",
+        f"Average weekly XI uplift ({gameweek_label})",
         f"{recommendation.predicted_points_gain / len(recommendation.gameweeks):+.2f} pts/week",
     )
     st.caption(
         f"Up to {number_of_transfers} transfers allowed. "
         f"Remaining bank: {_format_price(recommendation.remaining_bank)}. "
         "Sale values use current prices because exact selling prices are unavailable. "
-        "Forecast gains include all 15 players and do not deduct transfer hits."
+        "Compares the best legal XI each week before and after transfers, including captaincy. "
+        "Transfer hits are not deducted."
     )
     _render_recommended_lineup(app_data, recommendation)
 

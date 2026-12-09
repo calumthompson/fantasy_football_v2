@@ -71,6 +71,17 @@ class ModelResult:
         return scores[0].predicted_points
 
 
+@dataclass(frozen=True)
+class PredictionExplanation:
+    """SHAP contributions in points for one saved-model prediction."""
+
+    model_name: str | None
+    base_value: float
+    predicted_points: float
+    feature_values: dict
+    contributions: dict[str, float]
+
+
 class BaseCatBoostModel(ABC):
     """Load and validate the artifact shared by CatBoost model runners."""
 
@@ -121,6 +132,49 @@ class BaseCatBoostModel(ABC):
         """Score records in artifact feature order without changing the inputs."""
         if not records:
             return np.array([], dtype=float)
+        return np.asarray(self.model.predict(self._prediction_pool(records)))
+
+    def explain_for_snapshot(
+        self, snapshot: FPLSnapshot, player_id: int, fixture_id: int
+    ) -> PredictionExplanation:
+        records = self._generate_records_from_snapshot(snapshot)
+        record = next(
+            (
+                r
+                for r in records
+                if r["player_id"] == player_id and r.get("fixture_id") == fixture_id
+            ),
+            None,
+        )
+        if record is None:
+            raise ValueError(
+                "No prediction inputs available for this player and fixture"
+            )
+        pool = self._prediction_pool([record])
+        shap_values = np.asarray(
+            self.model.get_feature_importance(pool, type="ShapValues")
+        )[0]
+        return PredictionExplanation(
+            model_name=self.artifact.model_name,
+            base_value=float(shap_values[-1]),
+            predicted_points=float(self.model.predict(pool)[0]),
+            feature_values={
+                name: self._feature_value(name, record[name])
+                for name in self.feature_columns
+            },
+            contributions=dict(
+                zip(self.feature_columns, map(float, shap_values[:-1]), strict=True)
+            ),
+        )
+
+    @staticmethod
+    def _feature_value(name: str, value):
+        if name == "position" and value == "GKP":
+            return "GK"
+        return np.nan if value is None else value
+
+    def _prediction_pool(self, records: list[dict]) -> Pool:
+        """Use identical feature order and normalisation for predictions and SHAP."""
         features = []
         for index, record in enumerate(records):
             missing = [name for name in self.feature_columns if name not in record]
@@ -128,16 +182,14 @@ class BaseCatBoostModel(ABC):
                 raise ValueError(
                     f"Record {index} is missing required features: {missing}"
                 )
-            row = []
-            for name in self.feature_columns:
-                value = record[name]
-                if name == "position" and value == "GKP":
-                    value = "GK"
-                row.append(np.nan if value is None else value)
-            features.append(row)
-        pool = Pool(
+            features.append(
+                [
+                    self._feature_value(name, record[name])
+                    for name in self.feature_columns
+                ]
+            )
+        return Pool(
             features,
             feature_names=self.feature_columns,
             cat_features=self.categorical_columns,
         )
-        return np.asarray(self.model.predict(pool))

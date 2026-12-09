@@ -16,7 +16,10 @@ from prediction.historical import (
     HistoricalForecastUnavailable,
     build_historical_snapshot,
 )
-from prediction.models.base_model import ModelResult, PlayerFixturePrediction
+from prediction.models.base_model import (
+    ModelResult,
+    PlayerFixturePrediction,
+)
 from prediction.models.ensemble_model import ensemble_model
 from prediction.models.in_season_model import in_season_model
 
@@ -140,6 +143,26 @@ class HistoricalForecastTests(unittest.TestCase):
         )
         self.assertEqual(before.results, after.results)
 
+    def test_historical_shap_sums_to_the_same_fixture_prediction(self):
+        historical = build_historical_snapshot(self.snapshot, 10, 2)
+        predicted = ensemble_model.predict_for_snapshot(historical)
+        explanation = ensemble_model.explain_for_snapshot(historical, 10, 3)
+        self.assertEqual(
+            set(explanation.contributions), set(ensemble_model.feature_columns)
+        )
+        self.assertAlmostEqual(
+            explanation.base_value + sum(explanation.contributions.values()),
+            explanation.predicted_points,
+            places=9,
+        )
+        self.assertAlmostEqual(
+            explanation.predicted_points,
+            predicted.get_score_for_player_and_fixture_id(10, 3),
+            places=9,
+        )
+        self.assertEqual(explanation.feature_values["target_gw"], 2)
+        self.assertEqual(explanation.feature_values["team"], "Arsenal")
+
     def test_missing_deadline_is_reported(self):
         with self.assertRaisesRegex(
             HistoricalForecastUnavailable, "deadline unavailable"
@@ -196,6 +219,16 @@ class HistoricalForecastTests(unittest.TestCase):
                 )
             ],
         )
+        from streamlit import dataframe as real_dataframe
+
+        selected_rows = []
+
+        def selectable_table(table, **kwargs):
+            rendered = real_dataframe(table, **kwargs)
+            if kwargs.get("key", "").startswith("past_fixtures_"):
+                return SimpleNamespace(selection=SimpleNamespace(rows=selected_rows))
+            return rendered
+
         with patch.dict(
             sys.modules, historical_ui_fixture=SimpleNamespace(data=data)
         ), patch(
@@ -204,9 +237,26 @@ class HistoricalForecastTests(unittest.TestCase):
         ), patch(
             "app.components.player_lookup.player_lookup.get_deployed_revision",
             return_value="draft",
-        ):
+        ), patch(
+            "app.components.player_lookup.player_lookup.st.dataframe",
+            side_effect=selectable_table,
+        ), patch(
+            "app.components.player_lookup.player_lookup.render_prediction_explanation",
+        ) as render_explanation:
             app = AppTest.from_function(page).run()
             app.selectbox[0].select("Test Player — Chelsea (MID)").run()
+            render_explanation.assert_not_called()
+            selected_rows.append(2)  # Fixture 3 in reverse chronological order.
+            app.run()
+            self.assertFalse(app.exception)
+            render_explanation.assert_called_once_with(data, 10, 3, historical=True)
+            selected_rows[0] = 1  # Fixture 4 has no prediction to explain.
+            render_explanation.reset_mock()
+            app.run()
+            render_explanation.assert_not_called()
+            self.assertTrue(
+                any("No historical prediction" in info.value for info in app.info)
+            )
         self.assertFalse(app.exception)
         table = app.dataframe[0].value
         self.assertEqual(

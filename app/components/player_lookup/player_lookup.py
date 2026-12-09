@@ -1,6 +1,9 @@
 import pandas as pd
 import streamlit as st
 
+from app.components.player_lookup.prediction_explanation import (
+    render_prediction_explanation,
+)
 from app.services.app_data import AppData, get_deployed_revision
 from app.services.historical_forecasts import load_historical_player_forecasts
 
@@ -85,8 +88,12 @@ def render_player_lookup(app_data: AppData) -> None:
             leading_columns
             + [column for column in history.columns if column not in leading_columns]
         ]
-        st.dataframe(
+        st.caption("Select a fixture row to explain its predicted points with SHAP.")
+        selection = st.dataframe(
             history,
+            key=f"past_fixtures_{player.player_id}_{snapshot.retrieved_at.isoformat()}",
+            on_select="rerun",
+            selection_mode="single-row",
             hide_index=True,
             use_container_width=True,
             column_config={
@@ -96,6 +103,22 @@ def render_player_lookup(app_data: AppData) -> None:
                 "Predicted points": st.column_config.NumberColumn(format="%.2f"),
             },
         )
+        if selection.selection.rows:
+            selected = history.iloc[selection.selection.rows[0]]
+            if pd.isna(selected["Predicted points"]):
+                st.info(
+                    "No historical prediction is available to explain for this fixture."
+                )
+            else:
+                st.caption(
+                    f"Selected GW{selected['gameweek_number']} · {selected['opponent']} · {selected['venue']}"
+                )
+                render_prediction_explanation(
+                    app_data,
+                    player.player_id,
+                    int(selected["fixture_id"]),
+                    historical=True,
+                )
     else:
         st.info("No past fixtures are available for this player.")
 
@@ -130,8 +153,13 @@ def render_player_lookup(app_data: AppData) -> None:
 
     st.markdown("#### Upcoming fixtures")
     if upcoming_rows:
-        st.dataframe(
-            pd.DataFrame(upcoming_rows),
+        st.caption("Select a fixture row to explain its predicted points with SHAP.")
+        upcoming = pd.DataFrame(upcoming_rows)
+        selection = st.dataframe(
+            upcoming,
+            key=f"upcoming_fixtures_{player.player_id}_{snapshot.retrieved_at.isoformat()}",
+            on_select="rerun",
+            selection_mode="single-row",
             hide_index=True,
             use_container_width=True,
             column_config={
@@ -139,5 +167,17 @@ def render_player_lookup(app_data: AppData) -> None:
                 "Predicted points": st.column_config.NumberColumn(format="%.2f"),
             },
         )
+        if selection.selection.rows:
+            selected = upcoming.iloc[selection.selection.rows[0]]
+            fixture_id = int(selected["Fixture ID"])
+            if (player.player_id, fixture_id) not in predictions:
+                st.info("No prediction is available to explain for this fixture.")
+            else:
+                st.caption(
+                    f"Selected GW{selected['Gameweek']} · {selected['Opponent']} · {selected['Venue']}"
+                )
+                render_prediction_explanation(
+                    app_data, player.player_id, fixture_id, historical=False
+                )
     else:
         st.info("No upcoming fixtures are available for this player.")

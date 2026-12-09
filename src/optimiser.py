@@ -104,6 +104,40 @@ def _forecast_player_points(
     }
 
 
+def _add_weekly_xi_score(problem, players, selected, forecast, prefix):
+    """Score a legal XI and one extra copy of its captain's forecast."""
+    starters = {
+        p.player_id: pulp.LpVariable(f"{prefix}_start_{p.player_id}", cat="Binary")
+        for p in players
+    }
+    captains = {
+        pid: pulp.LpVariable(f"{prefix}_captain_{pid}", cat="Binary")
+        for pid in starters
+    }
+    _add_starting_constraints(
+        problem, {p.player_id: p.position for p in players}, starters
+    )
+    problem += pulp.lpSum(captains.values()) == 1
+    for pid, starter in starters.items():
+        problem += starter <= selected[pid]
+        problem += captains[pid] <= starter
+    return pulp.lpSum(
+        (starters[pid] + captains[pid]) * forecast[pid] for pid in starters
+    )
+
+
+def forecast_xi_points(snapshot, squad_ids, forecast):
+    """Return the best legal XI forecast, including captaincy, for one week."""
+    problem = pulp.LpProblem("current_xi", pulp.LpMaximize)
+    players = [p for p in snapshot.players if p.player_id in squad_ids]
+    score = _add_weekly_xi_score(
+        problem, players, dict.fromkeys(squad_ids, 1), forecast, "baseline"
+    )
+    problem += score
+    _solve(problem, "lineup")
+    return float(pulp.value(score) or 0.0)
+
+
 @dataclass(frozen=True)
 class TransferPlan:
     """A jointly optimised set of transfers, using at most the requested limit."""
@@ -124,10 +158,10 @@ def recommend_transfers(
     forced_outgoing_ids: set[int] | None = None,
     forced_incoming_ids: set[int] | None = None,
 ) -> TransferPlan:
-    """Maximise squad forecasts within a shared budget and transfer limit.
+    """Maximise weekly best-XI forecasts within a shared budget and transfer limit.
 
     Forced players must leave or join the squad within the transfer limit.
-    Sale values use current prices. Forecast gains do not deduct transfer hits.
+    Sale values use current prices. XI gains include captaincy but not transfer hits.
     Among equally scoring squads, prefer the one requiring fewer transfers.
     """
     if not 0 <= number_of_transfers <= 15:
@@ -154,8 +188,13 @@ def recommend_transfers(
             "Forced selections exceed the maximum transfers; increase the sidebar limit"
         )
     squad_value = sum(snapshot.get_player_by_id(pid).value for pid in picked_ids)
-    forecast = _forecast_player_points(
-        snapshot, predictions, set(gameweeks), playing_chance_haircut
+    weekly_forecasts = {
+        gw: _forecast_player_points(snapshot, predictions, {gw}, playing_chance_haircut)
+        for gw in gameweeks
+    }
+    baseline = sum(
+        forecast_xi_points(snapshot, picked_ids, forecast)
+        for forecast in weekly_forecasts.values()
     )
     problem, selected = _build_squad_problem(
         "recommended_transfers",
@@ -166,7 +205,10 @@ def recommend_transfers(
         problem += selected[pid] == 0
     for pid in forced_incoming_ids:
         problem += selected[pid] == 1
-    score = pulp.lpSum(selected[pid] * points for pid, points in forecast.items())
+    score = pulp.lpSum(
+        _add_weekly_xi_score(problem, snapshot.players, selected, forecast, f"gw_{gw}")
+        for gw, forecast in weekly_forecasts.items()
+    )
     transfers = pulp.lpSum(selected[pid] for pid in selected if pid not in picked_ids)
     problem += score
     problem += transfers <= number_of_transfers
@@ -179,8 +221,7 @@ def recommend_transfers(
     return TransferPlan(
         outgoing_player_ids=tuple(sorted(picked_ids - final_ids)),
         incoming_player_ids=tuple(sorted(final_ids - picked_ids)),
-        predicted_points_gain=sum(forecast[pid] for pid in final_ids)
-        - sum(forecast[pid] for pid in picked_ids),
+        predicted_points_gain=float(best_score) - baseline,
         remaining_bank=snapshot.manager.bank
         + squad_value
         - sum(snapshot.get_player_by_id(pid).value for pid in final_ids),

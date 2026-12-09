@@ -120,7 +120,7 @@ def render_transfer_sandbox(
     st.caption(
         f"{len(sandbox.incoming_player_ids)} of {number_of_transfers} transfers used · "
         f"Remaining bank £{sandbox.remaining_bank / 10:.1f}m · "
-        f"Forecast gain over selected horizon {sandbox.predicted_points_gain:+.2f} pts. "
+        f"XI forecast gain including captaincy over selected horizon {sandbox.predicted_points_gain:+.2f} pts. "
         "Sale values use current prices. Transfer hits are not deducted."
     )
     st.markdown("**Expected points over the next 5 gameweeks**")
