@@ -39,6 +39,7 @@ class PlayerPointsRollingAverageTests(unittest.TestCase):
             ],
         )
         snapshot = SimpleNamespace(
+            players=[player],
             gameweeks=[
                 SimpleNamespace(number=gw, is_next=gw == 6) for gw in range(1, 15)
             ],

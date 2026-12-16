@@ -48,6 +48,7 @@ class TransferSandboxTests(unittest.TestCase):
             recommendation_gameweek=1,
             manager=SimpleNamespace(manager_id=123),
         )
+        self.snapshot.get_player_by_id = lambda pid: self.snapshot.players[0]
         self.app_data = AppData(
             self.snapshot,
             SimpleNamespace(

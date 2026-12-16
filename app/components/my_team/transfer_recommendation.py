@@ -16,7 +16,6 @@ from app.components.my_team.team_table import (
 from app.components.my_team.squad_forecast import render_squad_forecast
 from app.services.app_data import AppData
 from optimiser import (
-    _forecast_player_points,
     recommend_lineup,
     recommend_transfers,
 )
@@ -64,24 +63,17 @@ def render_transfer_recommendation(
     try:
         recommendation = recommend_transfers(
             app_data.snapshot,
-            app_data.predictions,
+            app_data.get_forecast_points_for_gameweek_player,
             number_of_gameweeks=number_of_gameweeks,
             number_of_transfers=number_of_transfers,
             minimum_remaining_bank=minimum_remaining_bank,
             bench_haircut=app_data.bench_haircut,
-            playing_chance_haircut=app_data.playing_chance_haircut,
         )
     except ValueError as error:
         st.info(f"No transfer recommendation available: {error}")
         return
 
     next_week = recommendation.gameweeks[0]
-    next_week_forecast = _forecast_player_points(
-        app_data.snapshot,
-        app_data.predictions,
-        {next_week},
-        app_data.playing_chance_haircut,
-    )
     gameweek_label = (
         f"GW{recommendation.gameweeks[0]}"
         if len(recommendation.gameweeks) == 1
@@ -107,7 +99,7 @@ def render_transfer_recommendation(
                 player = snapshot.get_player_by_id(player_id)
                 column.write(
                     f"{player.web_name} ({player.position}) — {_format_price(player.value)} · "
-                    f"GW{next_week}: {next_week_forecast[player_id]:.2f} pts"
+                    f"GW{next_week}: {app_data.get_forecast_points_for_gameweek_player(player_id, next_week):.2f} pts"
                 )
     current_ids = set(app_data.snapshot.current_manager_team_picks.player_ids)
     new_ids = (current_ids - set(recommendation.outgoing_player_ids)) | set(
@@ -160,23 +152,17 @@ def build_transfer_gains(
     )
     new_lineup = recommend_lineup(
         app_data.snapshot,
-        app_data.predictions,
+        app_data.get_forecast_points_for_gameweek_player,
         new_ids,
-        app_data.playing_chance_haircut,
     )
     new_bench = set(new_lineup.substitute_player_ids)
     gains = {}
     for gw in gameweeks:
-        forecast = _forecast_player_points(
-            app_data.snapshot,
-            app_data.predictions,
-            {gw},
-            app_data.playing_chance_haircut,
-        )
 
         def contribution(ids, bench):
             return sum(
-                forecast[pid] * (app_data.bench_haircut if pid in bench else 1.0)
+                app_data.get_forecast_points_for_gameweek_player(pid, gw)
+                * (app_data.bench_haircut if pid in bench else 1.0)
                 for pid in ids
             )
 
@@ -193,9 +179,8 @@ def _render_recommended_lineup(app_data: AppData, transfer) -> None:
         squad_ids.update(transfer.incoming_player_ids)
         lineup = recommend_lineup(
             app_data.snapshot,
-            app_data.predictions,
+            app_data.get_forecast_points_for_gameweek_player,
             squad_ids,
-            playing_chance_haircut=app_data.playing_chance_haircut,
         )
     except ValueError as error:
         st.info(f"No lineup recommendation available: {error}")

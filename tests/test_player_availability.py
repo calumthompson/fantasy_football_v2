@@ -3,9 +3,8 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
-from app.components.my_team.current_team import _forecast_points_by_gameweek
+from app.services.app_data import AppData
 from integrations.fpl_api.api_handler import FPLParser
-from optimiser import _forecast_player_points
 
 
 class PlayerAvailabilityTests(unittest.TestCase):
@@ -46,7 +45,7 @@ class PlayerAvailabilityTests(unittest.TestCase):
                         type(player).model_validate(player.model_dump()), player
                     )
 
-    def test_views_and_optimiser_apply_setting_once_across_gameweeks(self):
+    def test_forecast_getter_applies_setting_once_across_gameweeks(self):
         fixtures = [
             SimpleNamespace(fixture_id=1, gameweek_number=2),
             SimpleNamespace(fixture_id=2, gameweek_number=2),
@@ -83,19 +82,19 @@ class PlayerAvailabilityTests(unittest.TestCase):
                             if status == "Available"
                             else (chance or 0) / 100 * (1 - haircut)
                         )
-                        view = _forecast_points_by_gameweek(
-                            player, [2, 3, 4], lookup, haircut
+                        snapshot = SimpleNamespace(
+                            players=[player], get_player_by_id=lambda pid: player
                         )
+                        app_data = AppData(
+                            snapshot, predictions, playing_chance_haircut=haircut
+                        )
+                        view = {
+                            gw: app_data.get_forecast_points_for_gameweek_player(1, gw)
+                            for gw in (2, 3, 4)
+                        }
                         self.assertAlmostEqual(view[2], 10.0 * factor)
                         self.assertAlmostEqual(view[3], 8.0 * factor)
                         self.assertEqual(view[4], 0.0)
-                        forecast = _forecast_player_points(
-                            SimpleNamespace(players=[player]),
-                            predictions,
-                            {2, 3},
-                            haircut,
-                        )
-                        self.assertAlmostEqual(forecast[1], 18.0 * factor)
 
 
 if __name__ == "__main__":

@@ -11,6 +11,16 @@ POLL_SECONDS = 5
 logger = logging.getLogger(__name__)
 
 
+def get_deployed_revision() -> str:
+    """Read the checked-out commit on every rerun to detect deployments."""
+    return subprocess.check_output(
+        ["git", "rev-parse", "HEAD"],
+        cwd=Path(__file__).resolve().parents[2],
+        text=True,
+        timeout=5,
+    ).strip()
+
+
 def get_main_revision(project_dir: Path) -> str | None:
     """Allow main and Cloud's detached HEAD checkouts, but not feature branches."""
     try:

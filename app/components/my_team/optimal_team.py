@@ -1,7 +1,6 @@
 import streamlit as st
 
 from app.components.my_team.team_table import (
-    _forecast_points_by_gameweek,
     render_lineup,
 )
 from app.services.app_data import AppData
@@ -22,10 +21,6 @@ def render_optimal_team(app_data: AppData, number_of_gameweeks: int = 5) -> None
         "holding both lineups fixed across that horizon."
     )
     snapshot = app_data.snapshot
-    predictions = {
-        (prediction.player_id, prediction.fixture_id): prediction.predicted_points
-        for prediction in app_data.predictions.results
-    }
     gameweeks = _get_upcoming_gameweeks(snapshot)[:number_of_gameweeks]
     if not gameweeks:
         st.info("No upcoming gameweeks are available.")
@@ -38,9 +33,10 @@ def render_optimal_team(app_data: AppData, number_of_gameweeks: int = 5) -> None
     )
     forecast = {
         player.player_id: sum(
-            _forecast_points_by_gameweek(
-                player, gameweeks, predictions, app_data.playing_chance_haircut
-            ).values()
+            (
+                app_data.get_forecast_points_for_gameweek_player(player.player_id, gw)
+                for gw in gameweeks
+            )
         )
         for player in snapshot.players
     }
@@ -50,9 +46,8 @@ def render_optimal_team(app_data: AppData, number_of_gameweeks: int = 5) -> None
         )
         lineup = recommend_lineup(
             snapshot,
-            app_data.predictions,
+            app_data.get_forecast_points_for_gameweek_player,
             set(squad),
-            app_data.playing_chance_haircut,
         )
     except ValueError as error:
         st.info(f"No optimal team available: {error}")

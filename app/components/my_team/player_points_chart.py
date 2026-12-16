@@ -4,7 +4,6 @@ import streamlit as st
 from app.components.player_lookup.team_colours import player_team_colours
 from app.services.app_data import AppData
 from app.components.my_team.team_table import (
-    _forecast_points_by_gameweek,
     _get_next_gameweek,
 )
 
@@ -126,18 +125,13 @@ def build_player_points(
         if gw.number >= first
     ][:8]
     past = list(range(max(1, first - 3), first))
-    predictions = {
-        (p.player_id, p.fixture_id): p.predicted_points
-        for p in app_data.predictions.results
-    }
     forecasts, actuals = {}, {}
     for pid in player_ids:
         player = app_data.snapshot.get_player_by_id(pid)
         label = f"{player.web_name} ({pid})"
-        points = _forecast_points_by_gameweek(
-            player, future, predictions, app_data.playing_chance_haircut
-        )
-        forecasts[label] = [points[gw] for gw in future]
+        forecasts[label] = [
+            app_data.get_forecast_points_for_gameweek_player(pid, gw) for gw in future
+        ]
         history_weeks = list(range(max(1, first - 5), first))
         totals = dict.fromkeys(history_weeks, 0)
         for performance in player.this_season_performance:

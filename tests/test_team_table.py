@@ -2,6 +2,7 @@ import unittest
 from types import SimpleNamespace
 
 from app.components.my_team.team_table import build_team_table
+from app.services.app_data import AppData
 
 
 class TeamTableTests(unittest.TestCase):
@@ -24,9 +25,10 @@ class TeamTableTests(unittest.TestCase):
                 for i in (1, 2)
             ],
         )
-        app_data = SimpleNamespace(
+        app_data = AppData(
             playing_chance_haircut=0.20,
             snapshot=SimpleNamespace(
+                players=[player],
                 gameweeks=[
                     SimpleNamespace(number=37, is_next=True),
                     SimpleNamespace(number=38, is_next=False),

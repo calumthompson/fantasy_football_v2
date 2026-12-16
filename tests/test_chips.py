@@ -134,7 +134,9 @@ class ChipsTests(unittest.TestCase):
             )
         current_ids = set(self.starters + self.bench)
         new_ids = (current_ids - {14}) | {15}
-        after = recommend_lineup(self.snapshot, self.data.predictions, new_ids)
+        after = recommend_lineup(
+            self.snapshot, self.data.get_forecast_points_for_gameweek_player, new_ids
+        )
         self.assertIn(5, after.substitute_player_ids)
         self.assertIn(11, after.substitute_player_ids)
 
@@ -155,7 +157,9 @@ class ChipsTests(unittest.TestCase):
         )
         current_ids = set(self.starters + self.bench)
         new_ids = (current_ids - {1}) | {16}
-        lineup = recommend_lineup(self.snapshot, self.data.predictions, new_ids)
+        lineup = recommend_lineup(
+            self.snapshot, self.data.get_forecast_points_for_gameweek_player, new_ids
+        )
         self.assertIn(16, lineup.substitute_player_ids)
         for weight, expected in ((0.0, 0.0), (0.25, 0.5), (1.0, 2.0)):
             self.data.bench_haircut = weight

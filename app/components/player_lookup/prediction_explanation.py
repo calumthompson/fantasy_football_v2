@@ -4,7 +4,8 @@ import pandas as pd
 import streamlit as st
 from catboost import CatBoostError
 
-from app.services.app_data import AppData, get_deployed_revision
+from app.services.app_data import AppData
+from app.services.deployment_restart import get_deployed_revision
 from app.services.prediction_explanations import load_player_forecast_explanation
 from prediction.models.base_model import PredictionExplanation
 

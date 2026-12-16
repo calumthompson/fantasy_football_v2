@@ -3,6 +3,7 @@ from collections import Counter
 from types import SimpleNamespace
 
 from domain.lineup import LineUp
+from app.services.app_data import AppData
 from optimiser import (
     create_optimal_team,
     recommend_lineup,
@@ -45,6 +46,9 @@ class OptimiserSolverTests(unittest.TestCase):
                 for i in range(15)
             ]
         )
+        predictions = AppData(
+            snapshot, predictions
+        ).get_forecast_points_for_gameweek_player
         lineup = recommend_lineup(snapshot, predictions, set(range(15)))
         self.assertIsInstance(lineup, LineUp)
         self.assertEqual(len(lineup.starting_player_ids), 11)
@@ -100,6 +104,9 @@ class OptimiserSolverTests(unittest.TestCase):
                 for i in range(17)
             ]
         )
+        predictions = AppData(
+            snapshot, predictions
+        ).get_forecast_points_for_gameweek_player
         for limit in (0, 1):
             plan = recommend_transfers(snapshot, predictions, number_of_transfers=limit)
             self.assertEqual(plan.incoming_player_ids, ())

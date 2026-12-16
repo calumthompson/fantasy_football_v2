@@ -1,13 +1,12 @@
 from dataclasses import dataclass
+from collections.abc import Callable
 
 import pulp
 
 from domain.lineup import LineUp
 from domain.player import Player
 from domain.snapshot import FPLSnapshot
-from prediction.availability import adjust_for_availability
-from prediction.models.base_model import ModelResult
-from settings import DEFAULT_BENCH_HAIRCUT, DEFAULT_PLAYING_CHANCE_HAIRCUT
+from settings import DEFAULT_BENCH_HAIRCUT
 
 SQUAD_POSITION_COUNTS = {"GKP": 2, "DEF": 5, "MID": 5, "FWD": 3}
 STARTING_POSITION_LIMITS = {"GKP": (1, 1), "DEF": (3, 5), "MID": (2, 5), "FWD": (1, 3)}
@@ -77,31 +76,6 @@ def _get_upcoming_gameweeks(snapshot: FPLSnapshot) -> list[int]:
             and (next_gameweek is None or fixture.gameweek_number >= next_gameweek)
         }
     )
-
-
-def _forecast_player_points(
-    snapshot: FPLSnapshot,
-    predictions: ModelResult,
-    gameweeks: set[int],
-    playing_chance_haircut: float = DEFAULT_PLAYING_CHANCE_HAIRCUT,
-) -> dict[int, float]:
-    prediction_lookup = {
-        (prediction.player_id, prediction.fixture_id): prediction.predicted_points
-        for prediction in predictions.results
-    }
-    return {
-        player.player_id: adjust_for_availability(
-            sum(
-                prediction_lookup.get((player.player_id, fixture.fixture_id), 0.0)
-                for fixture in player.upcoming_fixtures
-                if fixture.gameweek_number in gameweeks
-            ),
-            player.status,
-            player.chance_of_playing_next_round,
-            playing_chance_haircut,
-        )
-        for player in snapshot.players
-    }
 
 
 def _add_weekly_xi_score(
@@ -179,10 +153,9 @@ class TransferPlan:
 
 def recommend_transfers(
     snapshot: FPLSnapshot,
-    predictions: ModelResult,
+    get_forecast_points: Callable[[int, int], float],
     number_of_transfers: int = 1,
     number_of_gameweeks: int = 5,
-    playing_chance_haircut: float = DEFAULT_PLAYING_CHANCE_HAIRCUT,
     forced_outgoing_ids: set[int] | None = None,
     forced_incoming_ids: set[int] | None = None,
     minimum_remaining_bank: int = 0,
@@ -223,7 +196,9 @@ def recommend_transfers(
         )
     squad_value = sum(snapshot.get_player_by_id(pid).value for pid in picked_ids)
     weekly_forecasts = {
-        gw: _forecast_player_points(snapshot, predictions, {gw}, playing_chance_haircut)
+        gw: {
+            p.player_id: get_forecast_points(p.player_id, gw) for p in snapshot.players
+        }
         for gw in gameweeks
     }
     baseline = sum(
@@ -267,18 +242,18 @@ def recommend_transfers(
 
 def recommend_lineup(
     snapshot: FPLSnapshot,
-    predictions: ModelResult,
+    get_forecast_points: Callable[[int, int], float],
     squad_ids: set[int],
-    playing_chance_haircut: float = DEFAULT_PLAYING_CHANCE_HAIRCUT,
 ) -> LineUp:
     """Optimise next-gameweek starters and captaincy for any 15-player squad."""
     upcoming_gameweeks = _get_upcoming_gameweeks(snapshot)
     if not upcoming_gameweeks:
         raise ValueError("No upcoming gameweeks are available")
     gameweek = upcoming_gameweeks[0]
-    forecast = _forecast_player_points(
-        snapshot, predictions, {gameweek}, playing_chance_haircut
-    )
+    forecast = {
+        p.player_id: get_forecast_points(p.player_id, gameweek)
+        for p in snapshot.players
+    }
 
     squad = [snapshot.get_player_by_id(player_id) for player_id in squad_ids]
     if len(squad) != 15:

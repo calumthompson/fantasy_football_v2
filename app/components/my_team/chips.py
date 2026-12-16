@@ -2,7 +2,6 @@ import pandas as pd
 import streamlit as st
 
 from app.components.my_team.team_table import (
-    _forecast_points_by_gameweek,
     _get_next_gameweek,
 )
 from app.components.my_team.player_points_chart import (
@@ -29,14 +28,11 @@ def build_chip_forecasts(app_data: AppData) -> tuple[pd.DataFrame, pd.DataFrame]
     gameweeks = list(
         range(first if first is not None else min(available), max(available) + 1)
     )
-    lookup = {
-        (p.player_id, p.fixture_id): p.predicted_points
-        for p in app_data.predictions.results
-    }
     forecasts = {
-        p.player_id: _forecast_points_by_gameweek(
-            p, gameweeks, lookup, app_data.playing_chance_haircut
-        )
+        p.player_id: {
+            gw: app_data.get_forecast_points_for_gameweek_player(p.player_id, gw)
+            for gw in gameweeks
+        }
         for p in snapshot.players
     }
     picks = snapshot.current_manager_team_picks

@@ -2,7 +2,6 @@ import pandas as pd
 import streamlit as st
 
 from app.components.my_team.team_table import (
-    _forecast_points_by_gameweek,
     _get_forecast_gameweeks,
     _get_next_gameweek,
 )
@@ -16,14 +15,11 @@ def build_squad_forecast(
     """Compare fixed squads over five calendar gameweeks, including blanks."""
     snapshot = app_data.snapshot
     gameweeks = _get_forecast_gameweeks(snapshot, _get_next_gameweek(snapshot))
-    predictions = {
-        (p.player_id, p.fixture_id): p.predicted_points
-        for p in app_data.predictions.results
-    }
     forecasts = {
-        player.player_id: _forecast_points_by_gameweek(
-            player, gameweeks, predictions, app_data.playing_chance_haircut
-        )
+        player.player_id: {
+            gw: app_data.get_forecast_points_for_gameweek_player(player.player_id, gw)
+            for gw in gameweeks
+        }
         for player in snapshot.players
     }
     return pd.DataFrame(

@@ -3,8 +3,6 @@ import streamlit as st
 
 from app.services.app_data import AppData
 from domain.lineup import LineUp
-from prediction.availability import adjust_for_availability
-from settings import DEFAULT_PLAYING_CHANCE_HAIRCUT
 
 
 def _get_next_gameweek(snapshot) -> int | None:
@@ -34,44 +32,17 @@ def _get_forecast_gameweeks(snapshot, next_gameweek: int | None) -> list[int]:
     ][:5]
 
 
-def _forecast_points_by_gameweek(
-    player,
-    forecast_gameweeks: list[int],
-    predictions: dict[tuple[int, int], float],
-    playing_chance_haircut: float = DEFAULT_PLAYING_CHANCE_HAIRCUT,
-) -> dict[int, float]:
-    points = {gameweek: 0.0 for gameweek in forecast_gameweeks}
-    for fixture in player.upcoming_fixtures:
-        if fixture.gameweek_number in points:
-            points[fixture.gameweek_number] += predictions.get(
-                (player.player_id, fixture.fixture_id),
-                0.0,
-            )
-    return {
-        gameweek: adjust_for_availability(
-            score,
-            player.status,
-            player.chance_of_playing_next_round,
-            playing_chance_haircut,
-        )
-        for gameweek, score in points.items()
-    }
-
-
 def build_team_table(app_data, player_ids, captain_id, vice_captain_id, changes=None):
     snapshot = app_data.snapshot
     next_gameweek = _get_next_gameweek(snapshot)
     gameweeks = _get_forecast_gameweeks(snapshot, next_gameweek)
-    predictions = {
-        (p.player_id, p.fixture_id): p.predicted_points
-        for p in app_data.predictions.results
-    }
     rows = []
     for player_id in player_ids:
         player = snapshot.get_player_by_id(player_id)
-        points = _forecast_points_by_gameweek(
-            player, gameweeks, predictions, app_data.playing_chance_haircut
-        )
+        points = {
+            gw: app_data.get_forecast_points_for_gameweek_player(player_id, gw)
+            for gw in gameweeks
+        }
         fixtures = [
             f for f in player.upcoming_fixtures if f.gameweek_number == next_gameweek
         ]

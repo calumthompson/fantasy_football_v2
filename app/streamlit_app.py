@@ -31,7 +31,8 @@ from app.components.player_lookup.player_lookup import render_player_lookup
 from app.components.technical.app_data_inspector import render_app_data_inspector
 from app.components.technical.log_viewer import clear_logs, render_log_viewer
 from app.components.technical.model_features import render_model_features
-from app.services.app_data import get_deployed_revision, load_app_data
+from app.services.app_data import load_app_data
+from app.services.deployment_restart import get_deployed_revision
 from settings import DEFAULT_BENCH_HAIRCUT, DEFAULT_MANAGER_ID, DEFAULT_PLAYING_CHANCE_HAIRCUT
 
 st.set_page_config(layout="wide")

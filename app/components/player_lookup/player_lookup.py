@@ -5,7 +5,8 @@ from app.components.player_lookup.prediction_explanation import (
     render_prediction_explanation,
 )
 from app.components.my_team.player_points_chart import render_player_comparison
-from app.services.app_data import AppData, get_deployed_revision
+from app.services.app_data import AppData
+from app.services.deployment_restart import get_deployed_revision
 from app.services.historical_forecasts import load_historical_player_forecasts
 
 

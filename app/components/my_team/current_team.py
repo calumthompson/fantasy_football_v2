@@ -2,7 +2,6 @@ import pandas as pd
 import streamlit as st
 
 from app.components.my_team.team_table import (
-    _forecast_points_by_gameweek,
     _get_forecast_gameweeks,
     _get_next_gameweek,
     render_team_table,
@@ -26,16 +25,12 @@ def render_all_players(app_data: AppData) -> None:
     snapshot = app_data.snapshot
     next_gameweek = _get_next_gameweek(snapshot)
     forecast_gameweeks = _get_forecast_gameweeks(snapshot, next_gameweek)
-    predictions = {
-        (prediction.player_id, prediction.fixture_id): prediction.predicted_points
-        for prediction in app_data.predictions.results
-    }
-
     all_players = []
     for player in snapshot.players:
-        points_by_gameweek = _forecast_points_by_gameweek(
-            player, forecast_gameweeks, predictions, app_data.playing_chance_haircut
-        )
+        points_by_gameweek = {
+            gw: app_data.get_forecast_points_for_gameweek_player(player.player_id, gw)
+            for gw in forecast_gameweeks
+        }
         next_fixtures = [
             fixture
             for fixture in player.upcoming_fixtures

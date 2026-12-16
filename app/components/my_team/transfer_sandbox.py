@@ -55,18 +55,19 @@ def render_transfer_sandbox(
         "number_of_transfers": number_of_transfers,
         "minimum_remaining_bank": minimum_remaining_bank,
         "number_of_gameweeks": number_of_gameweeks,
-        "playing_chance_haircut": app_data.playing_chance_haircut,
         "bench_haircut": app_data.bench_haircut,
     }
     try:
         sandbox = recommend_transfers(
             snapshot,
-            app_data.predictions,
+            app_data.get_forecast_points_for_gameweek_player,
             forced_outgoing_ids=set(forced_out),
             forced_incoming_ids=set(forced_in),
             **settings,
         )
-        recommended = recommend_transfers(snapshot, app_data.predictions, **settings)
+        recommended = recommend_transfers(
+            snapshot, app_data.get_forecast_points_for_gameweek_player, **settings
+        )
     except ValueError as error:
         st.warning(
             f"Cannot complete these transfers: {error}. "
@@ -106,7 +107,9 @@ def render_transfer_sandbox(
     render_squad_forecast(app_data, chart_squads)
     try:
         lineup = recommend_lineup(
-            snapshot, app_data.predictions, sandbox_ids, app_data.playing_chance_haircut
+            snapshot,
+            app_data.get_forecast_points_for_gameweek_player,
+            sandbox_ids,
         )
     except ValueError as error:
         st.info(f"No lineup recommendation available: {error}")
