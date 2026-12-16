@@ -1,4 +1,6 @@
 import unittest
+import sys
+from streamlit.testing.v1 import AppTest
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -19,6 +21,9 @@ class TransferForecastTests(unittest.TestCase):
             pid: SimpleNamespace(
                 player_id=pid,
                 web_name=f"Player {pid}",
+                team_name="Club",
+                team_fixed_id=3,
+                position="MID",
                 status="Available",
                 this_season_performance=[
                     SimpleNamespace(gameweek_number=gw, total_points=score)
@@ -39,6 +44,7 @@ class TransferForecastTests(unittest.TestCase):
             for pid in (1, 2, 3)
         }
         snapshot = SimpleNamespace(
+            players=list(players.values()),
             gameweeks=[
                 SimpleNamespace(number=i, is_next=i == 10) for i in range(1, 39)
             ],
@@ -55,6 +61,26 @@ class TransferForecastTests(unittest.TestCase):
                 ]
             ),
         )
+
+        def comparison_page():
+            from comparison_fixture import app_data
+            from app.components.my_team.player_points_chart import (
+                render_player_comparison,
+            )
+
+            render_player_comparison(app_data)
+
+        with patch.dict(sys.modules, comparison_fixture=SimpleNamespace(app_data=data)):
+            app = AppTest.from_function(comparison_page).run()
+            self.assertFalse(app.exception)
+            self.assertEqual(set(app.multiselect[0].value), {1, 2, 3})
+            self.assertEqual(len(app.get("vega_lite_chart")), 1)
+            app.multiselect[0].set_value([1, 2]).run()
+            self.assertFalse(app.exception)
+            self.assertEqual(len(app.get("vega_lite_chart")), 1)
+            app.multiselect[0].unselect(1).unselect(2).run()
+            self.assertEqual(len(app.get("vega_lite_chart")), 0)
+
         transfer = SimpleNamespace(outgoing_player_ids=(1,), incoming_player_ids=(2,))
         frame, colors = build_transfer_forecasts(data, transfer)
         self.assertEqual(frame.index.tolist(), [f"GW{i}" for i in range(10, 18)])
@@ -81,7 +107,7 @@ class TransferForecastTests(unittest.TestCase):
         historical = build_transfer_actuals(data, transfer)
         self.assertEqual(historical.index.tolist(), ["GW7", "GW8", "GW9"])
         # Actual points stay raw even for a benched player; doubles sum and blanks are zero.
-        self.assertEqual(historical["Player 1 (1)"].tolist(), [10, 0, -1])
+        self.assertEqual(historical["Player 1 (1)"].tolist(), [109 / 3, 109 / 3, 3])
         with patch(
             "app.components.my_team.player_points_chart.st.vega_lite_chart"
         ) as chart:
@@ -99,7 +125,9 @@ class TransferForecastTests(unittest.TestCase):
         self.assertEqual(
             spec["encoding"]["color"]["scale"]["range"], list(colors.values())
         )
-        self.assertEqual(set(chart_data["Measure"]), {"Actual", "Forecast"})
+        self.assertEqual(
+            set(chart_data["Measure"]), {"Actual (3-GW average)", "Forecast"}
+        )
         snapshot.gameweeks = [SimpleNamespace(number=1, is_next=True)]
         self.assertTrue(build_transfer_actuals(data, transfer).empty)
         snapshot.gameweeks = [

@@ -4,11 +4,13 @@ import streamlit as st
 from app.components.player_lookup.prediction_explanation import (
     render_prediction_explanation,
 )
+from app.components.my_team.player_points_chart import render_player_comparison
 from app.services.app_data import AppData, get_deployed_revision
 from app.services.historical_forecasts import load_historical_player_forecasts
 
 
 def render_player_lookup(app_data: AppData) -> None:
+    render_player_comparison(app_data)
     snapshot = app_data.snapshot
     players_by_label = {
         f"{player.web_name} — {player.team_name} ({player.position})": player

@@ -7,8 +7,9 @@ from streamlit.testing.v1 import AppTest
 
 from app.components.my_team.chips import _player_fixture_details, build_chip_forecasts
 from app.services.app_data import AppData
+from app.components.my_team.transfer_recommendation import build_transfer_gains
 from domain.lineup import LineUp
-from optimiser import forecast_xi_points, optimal_starting_xi
+from optimiser import forecast_xi_points, optimal_starting_xi, recommend_lineup
 
 
 class ChipsTests(unittest.TestCase):
@@ -105,6 +106,62 @@ class ChipsTests(unittest.TestCase):
             totals["Current weighted squad"].tolist(),
             updated_totals["Current weighted squad"].tolist(),
         )
+
+    def test_transfer_uplift_evaluates_five_weeks_for_the_selected_squad(self):
+        current_ids = set(self.starters + self.bench)
+        new_ids = (current_ids - {14}) | {15}
+        gains = build_transfer_gains(self.data, current_ids, new_ids)
+        self.assertEqual(list(gains), [1, 2, 3, 4, 5])
+        self.assertAlmostEqual(gains[1], 0)
+        self.assertAlmostEqual(gains[3], 19)
+        self.assertAlmostEqual(sum(gains.values()) / len(gains), 3.8)
+        self.snapshot.gameweeks = self.snapshot.gameweeks[:3]
+        shortened = build_transfer_gains(self.data, current_ids, new_ids)
+        self.assertEqual(list(shortened), [1, 2, 3])
+        self.assertAlmostEqual(sum(shortened.values()) / len(shortened), 19 / 3)
+
+    def test_uplift_matches_displayed_lineups_with_discounted_bench(self):
+        # Match the screenshot's incoming forecasts for the two bench positions.
+        scores = {pid: 5.0 for pid in range(16)} | {
+            5: 2.66,
+            11: 4.12,
+            14: 3.61,
+            15: 6.21,
+        }
+        for prediction in self.data.predictions.results:
+            prediction.predicted_points = (
+                scores[prediction.player_id] if prediction.fixture_id == 1 else 0
+            )
+        current_ids = set(self.starters + self.bench)
+        new_ids = (current_ids - {14}) | {15}
+        after = recommend_lineup(self.snapshot, self.data.predictions, new_ids)
+        self.assertIn(5, after.substitute_player_ids)
+        self.assertIn(11, after.substitute_player_ids)
+
+        gains = build_transfer_gains(self.data, current_ids, new_ids)
+        # Only the incoming/outgoing forward counts, without captain bonus or retained players.
+        self.assertAlmostEqual(gains[1], scores[15] - scores[14])
+
+    def test_net_transfer_uplift_changes_with_bench_percentage(self):
+        replacement = SimpleNamespace(**vars(self.players[1]))
+        replacement.player_id = 16
+        replacement.web_name = "Replacement keeper"
+        self.players.append(replacement)
+        for prediction in self.data.predictions.results:
+            if prediction.player_id == 0:
+                prediction.predicted_points = 10 if prediction.fixture_id == 1 else 0
+        self.data.predictions.results.append(
+            SimpleNamespace(player_id=16, fixture_id=1, predicted_points=4)
+        )
+        current_ids = set(self.starters + self.bench)
+        new_ids = (current_ids - {1}) | {16}
+        lineup = recommend_lineup(self.snapshot, self.data.predictions, new_ids)
+        self.assertIn(16, lineup.substitute_player_ids)
+        for weight, expected in ((0.0, 0.0), (0.25, 0.5), (1.0, 2.0)):
+            self.data.bench_haircut = weight
+            self.assertAlmostEqual(
+                build_transfer_gains(self.data, current_ids, new_ids)[1], expected
+            )
 
     def test_weighted_squad_score_endpoints_and_captaincy(self):
         ids = set(self.starters + self.bench)

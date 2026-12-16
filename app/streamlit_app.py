@@ -142,19 +142,19 @@ render_gameweek_header(app_data.snapshot)
 (
     recommendations,
     transfer_sandbox,
+    player_lookup,
     chips,
     my_team,
     fixtures,
-    player_lookup,
     technical,
 ) = st.tabs(
     [
         "Recommendations",
         "Transfer sandbox",
+        "Player lookup",
         "Chips",
         "My team",
         "Fixtures",
-        "Player lookup",
         "Technical",
     ]
 )

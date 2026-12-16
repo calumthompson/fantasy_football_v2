@@ -4,7 +4,7 @@ from unittest.mock import patch
 
 from streamlit.testing.v1 import AppTest
 
-from app.components.my_team.transfer_sandbox import build_squad_forecast
+from app.components.my_team.squad_forecast import build_squad_forecast
 from app.services.app_data import AppData
 from domain.lineup import LineUp
 
@@ -13,7 +13,7 @@ class TransferSandboxTests(unittest.TestCase):
     def setUp(self):
         # This chart fixture has one player; legal-XI solving is covered by solver tests.
         score = patch(
-            "app.components.my_team.transfer_sandbox.forecast_xi_points",
+            "app.components.my_team.squad_forecast.forecast_xi_points",
             side_effect=lambda snapshot, ids, forecast, weight, include_captain: sum(
                 forecast[pid] for pid in ids
             ),
@@ -66,6 +66,17 @@ class TransferSandboxTests(unittest.TestCase):
         self.assertEqual(frame.index.tolist(), ["GW1", "GW2", "GW3", "GW4", "GW5"])
         self.assertEqual(frame["Current team"].tolist(), [7, 0, 0, 0, 0])
         self.assertTrue(frame["Current team"].equals(frame["Recommended team"]))
+
+    def test_team_comparison_renders_current_and_recommended_series(self):
+        from app.components.my_team.squad_forecast import render_squad_forecast
+
+        with patch("app.components.my_team.squad_forecast.st.vega_lite_chart") as chart:
+            render_squad_forecast(
+                self.app_data, {"Current team": {1}, "Recommended team": {1}}
+            )
+        chart_data = chart.call_args.args[0]
+        self.assertEqual(set(chart_data["Team"]), {"Current team", "Recommended team"})
+        self.assertEqual(len(chart_data), 10)
 
     def test_sandbox_renders_chart_and_handles_invalid_selections(self):
         def page():
