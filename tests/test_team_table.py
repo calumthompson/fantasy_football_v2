@@ -41,9 +41,9 @@ class TeamTableTests(unittest.TestCase):
             ),
         )
         app_data.bench_haircut = 0.25
-        bench = build_team_table(app_data, [1], 1, 2, bench_ids={1})
-        self.assertEqual(bench.iloc[0]["Next week forecast points"], 2.5)
-        self.assertEqual(bench.iloc[0]["Next 5 weeks avg forecast points"], 1.25)
+        bench = build_team_table(app_data, [1], 1, 2)
+        self.assertEqual(bench.iloc[0]["Next week forecast points"], 10)
+        self.assertEqual(bench.iloc[0]["Next 5 weeks avg forecast points"], 5)
         table = build_team_table(app_data, [1], 1, 2, {1: "From bench"})
         self.assertEqual(
             table.columns.tolist(),

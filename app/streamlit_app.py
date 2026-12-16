@@ -91,7 +91,7 @@ with st.sidebar:
         max_value=100,
         value=round(DEFAULT_BENCH_HAIRCUT * 100),
         step=5,
-        help="Bench forecast = raw forecast × this percentage. At 25%, 4 bench points contribute 1 point. Applies to all squad forecasts and comparisons.",
+        help="Bench forecast = raw forecast × this percentage. At 25%, 4 bench points contribute 1 point. Applies to team selection and weighted squad comparisons. Individual player forecasts and Bench Boost use full player points.",
     ) / 100
     force_refresh = st.button(
         "Refresh FPL data",

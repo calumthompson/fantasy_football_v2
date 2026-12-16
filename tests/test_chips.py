@@ -81,7 +81,7 @@ class ChipsTests(unittest.TestCase):
         players, totals = build_chip_forecasts(self.data)
         self.assertEqual(players.shape, (3, 15))
         self.assertEqual(players.index.tolist(), ["GW1", "GW2", "GW3"])
-        self.assertEqual(totals["Current bench"].tolist(), [2, 0, 1])
+        self.assertEqual(totals["Current bench"].tolist(), [8, 0, 4])
         self.assertEqual(totals["Current starting XI"].tolist(), [22, 0, 11])
         self.assertEqual(totals["Optimal weighted squad"].tolist(), [24, 0, 31])
         forecast = {i: 20 if i == 15 else 1 for i in range(16)}
@@ -92,6 +92,18 @@ class ChipsTests(unittest.TestCase):
         self.players[15].value = 1000
         self.assertNotIn(
             15, optimal_starting_xi(self.snapshot, forecast).starting_player_ids
+        )
+
+    def test_individual_and_bench_boost_forecasts_ignore_bench_weight(self):
+        players, totals = build_chip_forecasts(self.data)
+        self.assertEqual(players["Player 1 (1)"].tolist(), [2, 0, 1])
+        self.data.bench_haircut = 0.0
+        unweighted_players, updated_totals = build_chip_forecasts(self.data)
+        self.assertTrue(players.equals(unweighted_players))
+        self.assertTrue(totals["Current bench"].equals(updated_totals["Current bench"]))
+        self.assertNotEqual(
+            totals["Current weighted squad"].tolist(),
+            updated_totals["Current weighted squad"].tolist(),
         )
 
     def test_weighted_squad_score_endpoints_and_captaincy(self):

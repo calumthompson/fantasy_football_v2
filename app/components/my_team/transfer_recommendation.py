@@ -1,8 +1,17 @@
 from dataclasses import replace
 
+import pandas as pd
 import streamlit as st
 
-from app.components.my_team.team_table import render_lineup
+from app.components.my_team.player_points_chart import (
+    _player_fixture_details,
+    _render_chart,
+)
+from app.components.my_team.team_table import (
+    _forecast_points_by_gameweek,
+    _get_next_gameweek,
+    render_lineup,
+)
 from app.services.app_data import AppData
 from optimiser import (
     _forecast_player_points,
@@ -145,6 +154,85 @@ def _render_recommended_lineup(app_data: AppData, transfer) -> None:
         st.info(f"No lineup recommendation available: {error}")
         return
 
+    _render_player_points_chart(app_data, transfer)
     st.subheader(f"Recommended team — GW{lineup.gameweek}")
     outgoing = transfer.outgoing_player_ids
     render_lineup(app_data, lineup, outgoing)
+
+
+def build_transfer_forecasts(
+    app_data: AppData, transfer
+) -> tuple[pd.DataFrame, dict[str, str]]:
+    """Compare individual transferred players over eight calendar weeks."""
+    first = _get_next_gameweek(app_data.snapshot)
+    if first is None:
+        return pd.DataFrame(), {}
+    gameweeks = [
+        gw.number
+        for gw in sorted(app_data.snapshot.gameweeks, key=lambda gw: gw.number)
+        if gw.number >= first
+    ][:8]
+    predictions = {
+        (p.player_id, p.fixture_id): p.predicted_points
+        for p in app_data.predictions.results
+    }
+    forecasts, colors = {}, {}
+    for ids, color in (
+        (transfer.outgoing_player_ids, "#E53935"),
+        (transfer.incoming_player_ids, "#174A8B"),
+    ):
+        for pid in ids:
+            player = app_data.snapshot.get_player_by_id(pid)
+            label = f"{player.web_name} ({pid})"
+            points = _forecast_points_by_gameweek(
+                player, gameweeks, predictions, app_data.playing_chance_haircut
+            )
+            forecasts[label] = [points[gw] for gw in gameweeks]
+            colors[label] = color
+    return (
+        pd.DataFrame(
+            forecasts, index=pd.Index([f"GW{gw}" for gw in gameweeks], name="Gameweek")
+        ),
+        colors,
+    )
+
+
+def build_transfer_actuals(app_data: AppData, transfer) -> pd.DataFrame:
+    """Sum unadjusted actual points for the three gameweeks before the forecast."""
+    first = _get_next_gameweek(app_data.snapshot)
+    if first is None:
+        return pd.DataFrame()
+    gameweeks = list(range(max(1, first - 3), first))
+    points = {}
+    for pid in tuple(transfer.outgoing_player_ids) + tuple(
+        transfer.incoming_player_ids
+    ):
+        player = app_data.snapshot.get_player_by_id(pid)
+        totals = dict.fromkeys(gameweeks, 0)
+        for performance in player.this_season_performance:
+            if performance.gameweek_number in totals:
+                totals[performance.gameweek_number] += performance.total_points
+        points[f"{player.web_name} ({pid})"] = [totals[gw] for gw in gameweeks]
+    return pd.DataFrame(
+        points, index=pd.Index([f"GW{gw}" for gw in gameweeks], name="Gameweek")
+    )
+
+
+def _render_player_points_chart(app_data: AppData, transfer) -> None:
+    frame, colors = build_transfer_forecasts(app_data, transfer)
+    if frame.empty:
+        return
+    st.subheader("Player points chart — last 3 and next 8 gameweeks")
+    st.caption(
+        "Outgoing players are red; incoming players are blue. Dashed lines show actual points for the last three gameweeks, without adjustments. Solid lines show forecasts with player availability adjustments. "
+        "Double gameweeks are summed; blanks and missing forecasts count as zero. "
+        "No captain multipliers. Fewer weeks are shown at the end of the season."
+    )
+    ids = tuple(transfer.outgoing_player_ids) + tuple(transfer.incoming_player_ids)
+    _render_chart(
+        frame,
+        "Player",
+        _player_fixture_details(app_data, frame.index, ids),
+        colors=colors,
+        historical=build_transfer_actuals(app_data, transfer),
+    )
