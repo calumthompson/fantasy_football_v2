@@ -32,7 +32,7 @@ from app.components.technical.app_data_inspector import render_app_data_inspecto
 from app.components.technical.log_viewer import clear_logs, render_log_viewer
 from app.components.technical.model_features import render_model_features
 from app.services.app_data import get_deployed_revision, load_app_data
-from settings import DEFAULT_MANAGER_ID, DEFAULT_PLAYING_CHANCE_HAIRCUT
+from settings import DEFAULT_BENCH_HAIRCUT, DEFAULT_MANAGER_ID, DEFAULT_PLAYING_CHANCE_HAIRCUT
 
 st.set_page_config(layout="wide")
 
@@ -85,6 +85,14 @@ with st.sidebar:
         )
         / 100
     )
+    bench_haircut = st.slider(
+        "Bench haircut (%)",
+        min_value=0,
+        max_value=100,
+        value=round(DEFAULT_BENCH_HAIRCUT * 100),
+        step=5,
+        help="Bench forecast = raw forecast × this percentage. At 25%, 4 bench points contribute 1 point. Applies to all squad forecasts and comparisons.",
+    ) / 100
     force_refresh = st.button(
         "Refresh FPL data",
         type="primary",
@@ -103,7 +111,7 @@ except Exception as error:  # noqa: BLE001
     st.error(f"Unable to load FPL data: {error}")
     st.stop()
 
-app_data = replace(app_data, playing_chance_haircut=playing_chance_haircut)
+app_data = replace(app_data, playing_chance_haircut=playing_chance_haircut, bench_haircut=bench_haircut)
 
 # Manager selector
 manager_names = {

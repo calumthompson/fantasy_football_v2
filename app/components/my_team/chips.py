@@ -41,7 +41,9 @@ def build_chip_forecasts(app_data: AppData) -> tuple[pd.DataFrame, pd.DataFrame]
     players = pd.DataFrame(
         {
             f"{snapshot.get_player_by_id(pid).web_name} ({pid})": [
-                forecasts[pid][gw] for gw in gameweeks
+                forecasts[pid][gw]
+                * (app_data.bench_haircut if pid in picks.substitute_player_ids else 1)
+                for gw in gameweeks
             ]
             for pid in squad_ids
         },
@@ -50,7 +52,8 @@ def build_chip_forecasts(app_data: AppData) -> tuple[pd.DataFrame, pd.DataFrame]
     totals = pd.DataFrame(
         {
             "Current bench": [
-                sum(forecasts[pid][gw] for pid in picks.substitute_player_ids)
+                app_data.bench_haircut
+                * sum(forecasts[pid][gw] for pid in picks.substitute_player_ids)
                 for gw in gameweeks
             ],
             "Current starting XI": [
@@ -63,9 +66,18 @@ def build_chip_forecasts(app_data: AppData) -> tuple[pd.DataFrame, pd.DataFrame]
     optimal_points = []
     for gw in gameweeks:
         forecast = {pid: points[gw] for pid, points in forecasts.items()}
-        xi = optimal_starting_xi(snapshot, forecast, gameweek=gw)
-        optimal_points.append(sum(forecast[pid] for pid in xi.starting_player_ids))
-    totals["Optimal starting XI"] = optimal_points
+        xi = optimal_starting_xi(
+            snapshot, forecast, gameweek=gw, bench_haircut=app_data.bench_haircut
+        )
+        optimal_points.append(
+            sum(forecast[pid] for pid in xi.starting_player_ids)
+            + app_data.bench_haircut
+            * sum(forecast[pid] for pid in xi.substitute_player_ids)
+        )
+    totals["Optimal weighted squad"] = optimal_points
+    totals["Current weighted squad"] = (
+        totals["Current starting XI"] + totals["Current bench"]
+    )
     return players, totals
 
 
@@ -146,7 +158,7 @@ def render_chips(app_data: AppData) -> None:
     st.subheader("Chips")
     st.caption(
         "Forecasts use your current starting XI and bench, held fixed across forthcoming "
-        "gameweeks with fixtures available in the data. Availability adjustments apply. "
+        "gameweeks with fixtures available in the data. Availability adjustments apply. Bench forecasts use the sidebar multiplier. "
         "Double gameweeks are summed; blanks and missing predictions count as zero. "
         "Points are shown before captain multipliers and transfer hits."
     )
@@ -171,9 +183,9 @@ def render_chips(app_data: AppData) -> None:
     _render_chart(totals[["Current bench"]], "Team")
     st.subheader("Free hit / Wildcard")
     st.caption(
-        "Compare your fixed current XI with an XI optimised separately for each gameweek. "
-        "The optimal XI maximises starter points within a legal 15-player £100m squad "
+        "Compare your fixed current squad with a squad optimised separately for each gameweek. "
+        "The optimal squad maximises starter points plus weighted bench points within a legal 15-player £100m squad "
         "and the three-player club limit. This shows a weekly Free Hit benchmark; "
         "a Wildcard keeps one squad across subsequent gameweeks."
     )
-    _render_chart(totals[["Current starting XI", "Optimal starting XI"]], "Team")
+    _render_chart(totals[["Current weighted squad", "Optimal weighted squad"]], "Team")

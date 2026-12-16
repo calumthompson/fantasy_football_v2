@@ -11,6 +11,15 @@ from domain.lineup import LineUp
 
 class TransferSandboxTests(unittest.TestCase):
     def setUp(self):
+        # This chart fixture has one player; legal-XI solving is covered by solver tests.
+        score = patch(
+            "app.components.my_team.transfer_sandbox.forecast_xi_points",
+            side_effect=lambda snapshot, ids, forecast, weight, include_captain: sum(
+                forecast[pid] for pid in ids
+            ),
+        )
+        score.start()
+        self.addCleanup(score.stop)
         self.snapshot = SimpleNamespace(
             players=[
                 SimpleNamespace(

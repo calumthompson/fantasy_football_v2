@@ -4,7 +4,7 @@ from pathlib import Path
 import subprocess
 
 from domain.snapshot import FPLSnapshot
-from settings import DEFAULT_PLAYING_CHANCE_HAIRCUT
+from settings import DEFAULT_BENCH_HAIRCUT, DEFAULT_PLAYING_CHANCE_HAIRCUT
 from integrations.fpl_api import FPLAPIClient
 from prediction.models.base_model import ModelResult
 from prediction.models.ensemble_model import ensemble_model
@@ -16,6 +16,7 @@ class AppData:
     snapshot: FPLSnapshot
     predictions: ModelResult
     playing_chance_haircut: float = DEFAULT_PLAYING_CHANCE_HAIRCUT
+    bench_haircut: float = DEFAULT_BENCH_HAIRCUT
 
 
 def get_deployed_revision() -> str:

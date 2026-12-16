@@ -58,6 +58,7 @@ def render_transfer_recommendation(
             number_of_gameweeks=number_of_gameweeks,
             number_of_transfers=number_of_transfers,
             minimum_remaining_bank=minimum_remaining_bank,
+            bench_haircut=app_data.bench_haircut,
             playing_chance_haircut=app_data.playing_chance_haircut,
         )
     except ValueError as error:
@@ -105,15 +106,17 @@ def render_transfer_recommendation(
         recommendation.incoming_player_ids
     )
     next_week_gain = forecast_xi_points(
-        app_data.snapshot, new_ids, next_week_forecast
-    ) - forecast_xi_points(app_data.snapshot, current_ids, next_week_forecast)
+        app_data.snapshot, new_ids, next_week_forecast, app_data.bench_haircut
+    ) - forecast_xi_points(
+        app_data.snapshot, current_ids, next_week_forecast, app_data.bench_haircut
+    )
     columns = st.columns(2)
     columns[0].metric(
-        f"XI forecast gain next week (GW{next_week})",
+        f"Weighted squad forecast gain next week (GW{next_week})",
         f"{next_week_gain:+.2f} pts",
     )
     columns[1].metric(
-        f"Average weekly XI uplift ({gameweek_label})",
+        f"Average weekly weighted squad uplift ({gameweek_label})",
         f"{recommendation.predicted_points_gain / len(recommendation.gameweeks):+.2f} pts/week",
     )
     st.caption(
@@ -121,7 +124,7 @@ def render_transfer_recommendation(
         f"Remaining bank: {_format_price(recommendation.remaining_bank)}. "
         f"Minimum required: {_format_price(minimum_remaining_bank)}. "
         "Sale values use current prices because exact selling prices are unavailable. "
-        "Compares the best legal XI each week before and after transfers, including captaincy. "
+        f"Compares the full XV each week with bench forecasts counted at {app_data.bench_haircut:.0%}, including captaincy. "
         "Transfer hits are not deducted."
     )
     _render_recommended_lineup(app_data, recommendation)

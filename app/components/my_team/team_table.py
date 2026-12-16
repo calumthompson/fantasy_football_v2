@@ -58,7 +58,9 @@ def _forecast_points_by_gameweek(
     }
 
 
-def build_team_table(app_data, player_ids, captain_id, vice_captain_id, changes=None):
+def build_team_table(
+    app_data, player_ids, captain_id, vice_captain_id, changes=None, bench_ids=()
+):
     snapshot = app_data.snapshot
     next_gameweek = _get_next_gameweek(snapshot)
     gameweeks = _get_forecast_gameweeks(snapshot, next_gameweek)
@@ -72,6 +74,10 @@ def build_team_table(app_data, player_ids, captain_id, vice_captain_id, changes=
         points = _forecast_points_by_gameweek(
             player, gameweeks, predictions, app_data.playing_chance_haircut
         )
+        if player_id in bench_ids:
+            points = {
+                gw: score * app_data.bench_haircut for gw, score in points.items()
+            }
         fixtures = [
             f for f in player.upcoming_fixtures if f.gameweek_number == next_gameweek
         ]
@@ -89,16 +95,15 @@ def build_team_table(app_data, player_ids, captain_id, vice_captain_id, changes=
                 )
                 or "Blank",
                 "Change": (changes or {}).get(player_id, ""),
-                "Captaincy": "C"
-                if player_id == captain_id
-                else "VC"
-                if player_id == vice_captain_id
-                else "",
+                "Captaincy": (
+                    "C"
+                    if player_id == captain_id
+                    else "VC" if player_id == vice_captain_id else ""
+                ),
                 "Next week forecast points": points.get(next_gameweek, 0.0),
-                "Next 5 weeks avg forecast points": sum(points.values())
-                / len(gameweeks)
-                if gameweeks
-                else 0.0,
+                "Next 5 weeks avg forecast points": (
+                    sum(points.values()) / len(gameweeks) if gameweeks else 0.0
+                ),
             }
         )
     return pd.DataFrame(rows)
@@ -141,7 +146,12 @@ def render_team_table(
         if label:
             st.markdown(f"**{label}**")
         table = build_team_table(
-            app_data, player_ids, captain_id, vice_captain_id, changes
+            app_data,
+            player_ids,
+            captain_id,
+            vice_captain_id,
+            changes,
+            bench_ids=substitutes,
         )
         if combine_lineup:
             table.insert(
@@ -165,7 +175,7 @@ def render_team_table(
     st.caption(
         "Outfield bench players are listed in substitution order. Double-gameweek fixtures are summed; "
         "blank gameweeks and missing forecasts count as zero. The five-week average uses up to "
-        "five remaining gameweeks, without captain multipliers."
+        f"five remaining gameweeks, without captain multipliers. Bench forecasts count at {app_data.bench_haircut:.0%} of their value."
     )
 
 

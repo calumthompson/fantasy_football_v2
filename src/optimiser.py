@@ -7,7 +7,7 @@ from domain.player import Player
 from domain.snapshot import FPLSnapshot
 from prediction.availability import adjust_for_availability
 from prediction.models.base_model import ModelResult
-from settings import DEFAULT_PLAYING_CHANCE_HAIRCUT
+from settings import DEFAULT_BENCH_HAIRCUT, DEFAULT_PLAYING_CHANCE_HAIRCUT
 
 SQUAD_POSITION_COUNTS = {"GKP": 2, "DEF": 5, "MID": 5, "FWD": 3}
 STARTING_POSITION_LIMITS = {"GKP": (1, 1), "DEF": (3, 5), "MID": (2, 5), "FWD": (1, 3)}
@@ -104,8 +104,17 @@ def _forecast_player_points(
     }
 
 
-def _add_weekly_xi_score(problem, players, selected, forecast, prefix):
-    """Score a legal XI and one extra copy of its captain's forecast."""
+def _add_weekly_xi_score(
+    problem,
+    players,
+    selected,
+    forecast,
+    prefix,
+    bench_haircut=0.0,
+    include_captain=True,
+):
+    """Score the XI, discounted bench, and one extra captain forecast."""
+    _validate_bench_haircut(bench_haircut)
     starters = {
         p.player_id: pulp.LpVariable(f"{prefix}_start_{p.player_id}", cat="Binary")
         for p in players
@@ -122,16 +131,35 @@ def _add_weekly_xi_score(problem, players, selected, forecast, prefix):
         problem += starter <= selected[pid]
         problem += captains[pid] <= starter
     return pulp.lpSum(
-        (starters[pid] + captains[pid]) * forecast[pid] for pid in starters
+        (
+            starters[pid]
+            + captains[pid] * include_captain
+            + (selected[pid] - starters[pid]) * bench_haircut
+        )
+        * forecast[pid]
+        for pid in starters
     )
 
 
-def forecast_xi_points(snapshot, squad_ids, forecast):
-    """Return the best legal XI forecast, including captaincy, for one week."""
+def _validate_bench_haircut(bench_haircut):
+    if not 0 <= bench_haircut <= 1:
+        raise ValueError("bench_haircut must be between 0 and 1")
+
+
+def forecast_xi_points(
+    snapshot, squad_ids, forecast, bench_haircut=0.0, include_captain=True
+):
+    """Return the best weekly XI plus weighted bench forecast, including captaincy."""
     problem = pulp.LpProblem("current_xi", pulp.LpMaximize)
     players = [p for p in snapshot.players if p.player_id in squad_ids]
     score = _add_weekly_xi_score(
-        problem, players, dict.fromkeys(squad_ids, 1), forecast, "baseline"
+        problem,
+        players,
+        dict.fromkeys(squad_ids, 1),
+        forecast,
+        "baseline",
+        bench_haircut,
+        include_captain=include_captain,
     )
     problem += score
     _solve(problem, "lineup")
@@ -158,14 +186,16 @@ def recommend_transfers(
     forced_outgoing_ids: set[int] | None = None,
     forced_incoming_ids: set[int] | None = None,
     minimum_remaining_bank: int = 0,
+    bench_haircut: float = DEFAULT_BENCH_HAIRCUT,
 ) -> TransferPlan:
-    """Maximise weekly best-XI forecasts within a shared budget and transfer limit.
+    """Maximise weekly XI plus discounted bench forecasts within a shared budget and transfer limit.
 
     Forced players must leave or join the squad within the transfer limit.
-    Sale values use current prices. XI gains include captaincy but not transfer hits.
+    Sale values use current prices. Weighted squad gains include captaincy but not transfer hits.
     Minimum remaining bank is expressed in tenths of a million pounds.
     Among equally scoring squads, prefer the one requiring fewer transfers.
     """
+    _validate_bench_haircut(bench_haircut)
     if type(minimum_remaining_bank) is not int or minimum_remaining_bank < 0:
         raise ValueError("minimum_remaining_bank must be a non-negative integer")
     if not 0 <= number_of_transfers <= 15:
@@ -197,7 +227,7 @@ def recommend_transfers(
         for gw in gameweeks
     }
     baseline = sum(
-        forecast_xi_points(snapshot, picked_ids, forecast)
+        forecast_xi_points(snapshot, picked_ids, forecast, bench_haircut)
         for forecast in weekly_forecasts.values()
     )
     problem, selected = _build_squad_problem(
@@ -210,7 +240,9 @@ def recommend_transfers(
     for pid in forced_incoming_ids:
         problem += selected[pid] == 1
     score = pulp.lpSum(
-        _add_weekly_xi_score(problem, snapshot.players, selected, forecast, f"gw_{gw}")
+        _add_weekly_xi_score(
+            problem, snapshot.players, selected, forecast, f"gw_{gw}", bench_haircut
+        )
         for gw, forecast in weekly_forecasts.items()
     )
     transfers = pulp.lpSum(selected[pid] for pid in selected if pid not in picked_ids)
@@ -318,13 +350,20 @@ def create_optimal_team(
     snapshot: FPLSnapshot,
     forecast: dict[int, float],
     excluded_player_ids: set[int] | None = None,
+    bench_haircut: float = DEFAULT_BENCH_HAIRCUT,
 ) -> tuple[int, ...]:
     """Return IDs for the highest-scoring legal 15-player squad within £100m."""
     excluded = excluded_player_ids or set()
     players = [p for p in snapshot.players if p.player_id not in excluded]
     problem, selected = _build_squad_problem("the_draft", players, SQUAD_BUDGET)
-    problem += pulp.lpSum(
-        selected[p.player_id] * forecast[p.player_id] for p in players
+    problem += _add_weekly_xi_score(
+        problem,
+        players,
+        selected,
+        forecast,
+        "squad",
+        bench_haircut,
+        include_captain=False,
     )
     _solve(problem, "team")
     return tuple(
@@ -337,6 +376,7 @@ def optimal_starting_xi(
     forecast: dict[int, float],
     budget: int = SQUAD_BUDGET,
     gameweek: int | None = None,
+    bench_haircut: float = DEFAULT_BENCH_HAIRCUT,
 ) -> LineUp:
     """Maximise XI points with a legal, affordable 15-player supporting squad."""
     candidates = snapshot.players
@@ -345,7 +385,11 @@ def optimal_starting_xi(
         p.player_id: pulp.LpVariable(f"start_{p.player_id}", cat="Binary")
         for p in snapshot.players
     }
-    problem += pulp.lpSum(starters[pid] * forecast[pid] for pid in starters)
+    _validate_bench_haircut(bench_haircut)
+    problem += pulp.lpSum(
+        (starters[pid] + (squad[pid] - starters[pid]) * bench_haircut) * forecast[pid]
+        for pid in starters
+    )
     for pid, selected in squad.items():
         problem += starters[pid] <= selected
     _add_starting_constraints(

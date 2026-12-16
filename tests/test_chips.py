@@ -8,7 +8,7 @@ from streamlit.testing.v1 import AppTest
 from app.components.my_team.chips import _player_fixture_details, build_chip_forecasts
 from app.services.app_data import AppData
 from domain.lineup import LineUp
-from optimiser import optimal_starting_xi
+from optimiser import forecast_xi_points, optimal_starting_xi
 
 
 class ChipsTests(unittest.TestCase):
@@ -81,9 +81,9 @@ class ChipsTests(unittest.TestCase):
         players, totals = build_chip_forecasts(self.data)
         self.assertEqual(players.shape, (3, 15))
         self.assertEqual(players.index.tolist(), ["GW1", "GW2", "GW3"])
-        self.assertEqual(totals["Current bench"].tolist(), [8, 0, 4])
+        self.assertEqual(totals["Current bench"].tolist(), [2, 0, 1])
         self.assertEqual(totals["Current starting XI"].tolist(), [22, 0, 11])
-        self.assertEqual(totals["Optimal starting XI"].tolist(), [22, 0, 30])
+        self.assertEqual(totals["Optimal weighted squad"].tolist(), [24, 0, 31])
         forecast = {i: 20 if i == 15 else 1 for i in range(16)}
         xi = optimal_starting_xi(self.snapshot, forecast)
         self.assertEqual(len(xi.starting_player_ids), 11)
@@ -93,6 +93,21 @@ class ChipsTests(unittest.TestCase):
         self.assertNotIn(
             15, optimal_starting_xi(self.snapshot, forecast).starting_player_ids
         )
+
+    def test_weighted_squad_score_endpoints_and_captaincy(self):
+        ids = set(self.starters + self.bench)
+        forecast = dict.fromkeys(ids, 2.0)
+        for weight, expected in ((0.0, 22), (0.25, 24), (1.0, 30)):
+            self.assertAlmostEqual(
+                forecast_xi_points(
+                    self.snapshot, ids, forecast, weight, include_captain=False
+                ),
+                expected,
+            )
+            self.assertAlmostEqual(
+                forecast_xi_points(self.snapshot, ids, forecast, weight),
+                expected + 2,
+            )
 
     def test_player_tooltips_show_double_and_blank_gameweeks(self):
         players, _ = build_chip_forecasts(self.data)

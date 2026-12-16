@@ -9,7 +9,7 @@ from app.components.my_team.team_table import (
 )
 from app.components.my_team.transfer_recommendation import recommendation_app_data
 from app.services.app_data import AppData
-from optimiser import recommend_lineup, recommend_transfers
+from optimiser import forecast_xi_points, recommend_lineup, recommend_transfers
 
 
 def build_squad_forecast(
@@ -30,7 +30,16 @@ def build_squad_forecast(
     }
     return pd.DataFrame(
         {
-            name: [sum(forecasts[pid][gw] for pid in ids) for gw in gameweeks]
+            name: [
+                forecast_xi_points(
+                    snapshot,
+                    ids,
+                    {pid: points[gw] for pid, points in forecasts.items()},
+                    app_data.bench_haircut,
+                    include_captain=False,
+                )
+                for gw in gameweeks
+            ]
             for name, ids in squads.items()
         },
         index=pd.Index([f"GW{gw}" for gw in gameweeks], name="Gameweek"),
@@ -84,6 +93,7 @@ def render_transfer_sandbox(
         "minimum_remaining_bank": minimum_remaining_bank,
         "number_of_gameweeks": number_of_gameweeks,
         "playing_chance_haircut": app_data.playing_chance_haircut,
+        "bench_haircut": app_data.bench_haircut,
     }
     try:
         sandbox = recommend_transfers(
@@ -124,7 +134,7 @@ def render_transfer_sandbox(
     st.caption(
         f"{len(sandbox.incoming_player_ids)} of {number_of_transfers} transfers used · "
         f"Remaining bank £{sandbox.remaining_bank / 10:.1f}m · "
-        f"XI forecast gain including captaincy over selected horizon {sandbox.predicted_points_gain:+.2f} pts. "
+        f"Weighted squad forecast gain including captaincy over selected horizon {sandbox.predicted_points_gain:+.2f} pts. "
         "Sale values use current prices. Transfer hits are not deducted."
     )
     st.markdown("**Expected points over the next 5 gameweeks**")
@@ -181,8 +191,8 @@ def render_transfer_sandbox(
             use_container_width=True,
         )
     st.caption(
-        "Each line sums all 15 squad players, without captain multipliers or transfer hits, "
-        "and holds that squad fixed across the next five remaining gameweeks. "
+        "Each line scores the best weekly XI plus the weighted bench, without captain multipliers or transfer hits, "
+        f"with bench forecasts counted at {app_data.bench_haircut:.0%}, and holds that squad fixed across the next five remaining gameweeks. "
         "Availability adjustments apply; double gameweeks are summed, blanks and missing "
         "predictions count as zero. Recommended team uses the same transfer limit and "
         "forecast horizon without forced selections."

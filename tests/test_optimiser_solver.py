@@ -107,8 +107,20 @@ class OptimiserSolverTests(unittest.TestCase):
         plan = recommend_transfers(snapshot, predictions, number_of_transfers=2)
         self.assertEqual(plan.incoming_player_ids, (15, 16))
         self.assertEqual(len(plan.outgoing_player_ids), 2)
-        self.assertAlmostEqual(plan.predicted_points_gain, 20)
+        self.assertAlmostEqual(plan.predicted_points_gain, 19.75)
         self.assertEqual(plan.remaining_bank, 0)
+        xi_only = recommend_transfers(
+            snapshot, predictions, number_of_transfers=2, bench_haircut=0.0
+        )
+        self.assertAlmostEqual(xi_only.predicted_points_gain, 20)
+        full_squad = recommend_transfers(
+            snapshot, predictions, number_of_transfers=2, bench_haircut=1.0
+        )
+        self.assertAlmostEqual(full_squad.predicted_points_gain, 19)
+        for haircut in (-0.1, 1.1, float("nan")):
+            with self.assertRaisesRegex(ValueError, "bench_haircut"):
+                recommend_transfers(snapshot, predictions, bench_haircut=haircut)
+
         final_ids = (set(range(15)) - set(plan.outgoing_player_ids)) | set(
             plan.incoming_player_ids
         )
@@ -146,7 +158,7 @@ class OptimiserSolverTests(unittest.TestCase):
         forced = recommend_transfers(snapshot, predictions, forced_outgoing_ids={2})
         self.assertIn(2, forced.outgoing_player_ids)
         self.assertEqual(forced.incoming_player_ids, (15,))
-        self.assertAlmostEqual(forced.predicted_points_gain, 0)
+        self.assertAlmostEqual(forced.predicted_points_gain, -0.25)
         for kwargs in (
             {"forced_incoming_ids": {999}},
             {"forced_incoming_ids": {2}},

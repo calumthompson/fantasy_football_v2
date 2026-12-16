@@ -13,11 +13,12 @@ def render_optimal_team(app_data: AppData, number_of_gameweeks: int = 5) -> None
     st.subheader("Best predicted team")
     st.caption(
         "Optimised across all players for the selected forecast horizon: "
+        f"Bench forecasts count at {app_data.bench_haircut:.0%} of their value. "
         "15 players within £100m, with 2 goalkeepers, 5 defenders, "
         "5 midfielders, 3 forwards and at most 3 players per club. "
-        "The average weekly forecast sums the displayed starting XI across the selected "
+        "The average weekly forecast sums the displayed XI plus weighted bench across the selected "
         "horizon and divides by the number of gameweeks, without captain multipliers. "
-        "Uplift compares the displayed XI with your current starting XI, "
+        "Uplift compares the displayed squad with your current squad, "
         "holding both lineups fixed across that horizon."
     )
     snapshot = app_data.snapshot
@@ -44,7 +45,9 @@ def render_optimal_team(app_data: AppData, number_of_gameweeks: int = 5) -> None
         for player in snapshot.players
     }
     try:
-        squad = create_optimal_team(snapshot, forecast)
+        squad = create_optimal_team(
+            snapshot, forecast, bench_haircut=app_data.bench_haircut
+        )
         lineup = recommend_lineup(
             snapshot,
             app_data.predictions,
@@ -58,16 +61,29 @@ def render_optimal_team(app_data: AppData, number_of_gameweeks: int = 5) -> None
     weekly_forecast = sum(forecast[pid] for pid in lineup.starting_player_ids) / len(
         gameweeks
     )
+    weekly_forecast += (
+        app_data.bench_haircut
+        * sum(forecast[pid] for pid in lineup.substitute_player_ids)
+        / len(gameweeks)
+    )
     current_weekly_forecast = sum(
         forecast[pid] for pid in snapshot.current_manager_team_picks.starting_player_ids
     ) / len(gameweeks)
+    current_weekly_forecast += (
+        app_data.bench_haircut
+        * sum(
+            forecast[pid]
+            for pid in snapshot.current_manager_team_picks.substitute_player_ids
+        )
+        / len(gameweeks)
+    )
     columns = st.columns(3)
     columns[0].metric(
-        f"Average weekly starting XI forecast ({gameweek_label})",
+        f"Average weekly weighted squad forecast ({gameweek_label})",
         f"{weekly_forecast:.2f} pts/week",
     )
     columns[1].metric(
-        f"Average weekly XI uplift vs current team ({gameweek_label})",
+        f"Average weekly weighted squad uplift vs current team ({gameweek_label})",
         f"{weekly_forecast - current_weekly_forecast:+.2f} pts/week",
     )
     columns[2].metric(
